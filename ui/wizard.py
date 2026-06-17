@@ -2,34 +2,26 @@
 Wizard - Interaktive Assessment-Fragebogen.
 
 Der Wizard führt Nutzer durch ein strukturiertes Interview mit Fragen zu:
-1. Basisdaten des KI-Systems
-2. EU AI Act Klassifizierungsmerkmale
-3. DSGVO Datenschutz-Merkmale
-4. Abschluss und Bewertung
-
-Session State verwaltend:
-- st.session_state.assessment: AssessmentState mit aktuellen Eingaben
-- st.session_state.wizard_step: Aktuelle Schritt-Nummer (0-5)
+1. Basisdaten & Rolle (Betreiber)
+2. Verbotene Systeme (Art. 5)
+3. Hochrisiko-Kriterien (Sicherheitskomponenten, EU-DB, Anhang III)
+4. Begrenztes Risiko & Transparenz (Interaktion, Emotionserkennung, Deepfakes)
 """
 
 import streamlit as st
 from logic.models import AssessmentState
-from logic.ai_act import classify
-from logic.dsgvo import assess
 
 
 def show(navigate):
     """
     Rendert die Wizard-Seite (multi-step form).
-    
-    Args:
-        navigate: Funktion zum Navigieren zwischen Seiten
     """
     
     # Initialisiere Session State falls nicht vorhanden
     if "assessment" not in st.session_state:
         st.session_state.assessment = AssessmentState()
-    # Migration: ältere AssessmentState-Objekte können fehlende Attribute haben
+    
+    # Sicherstellen, dass alle neuen Attribute existieren
     _ensure_assessment_fields()
     
     if "wizard_step" not in st.session_state:
@@ -46,42 +38,45 @@ def show(navigate):
     current_step = st.session_state.wizard_step
     
     if current_step == 0:
-        _step_basisdaten()
+        _step_scope_check()
     elif current_step == 1:
-        _step_ai_act_part1()
+        _step_basisdaten_und_rolle()
     elif current_step == 2:
-        _step_ai_act_part2()
+        _step_verbotene_systeme()
     elif current_step == 3:
-        _step_dsgvo_part1()
+        _step_hochrisiko()
     elif current_step == 4:
-        _step_dsgvo_part2()
-    elif current_step == 5:
-        _step_review_and_submit(navigate)
+        _step_begrenztes_risiko(navigate)
     
     # Navigation-Buttons
     st.markdown("---")
     _show_navigation_buttons(navigate)
 
 
-
 # ============================================================================
-# HELPERS
+# HELPERS & MIGRATION
 # ============================================================================
 
 def _ensure_assessment_fields() -> None:
-    """
-    Stellt sicher, dass alle erwarteten Attribute im AssessmentState vorhanden sind.
-
-    Diese Funktion wird beim Laden des Wizards verwendet, um ältere Session-State-
-    Objekte zu migrieren, die vor der Einführung neuer Fragen angelegt wurden.
-    Fehlende boolsche Felder werden mit False initialisiert, numerische mit 0.
-    """
+    """Stellt sicher, dass alle neuen Attribute im AssessmentState vorhanden sind."""
     default_values = {
+        "projektname": "",
+        "fachbereich": "",
+        "zweck": "",
+        "funktionsweise": "",
+        "nutzungsart": "",
         "ai_role_betreiber": False,
         "ai_subliminal_harmful": False,
         "ai_exploits_vulnerability": False,
         "ai_social_scoring": False,
         "ai_biometric_identification": False,
+        "ai_is_machine_based": True,
+        "ai_is_inferencing": True,
+        "ai_exemption_research_or_military": False,
+        "ai_is_narrow_auxiliary_task": False,
+        "ai_sicherheitskomponente": False,
+        "ai_konformitaetsbewertung": False,
+        "ai_eu_datenbank_gelistet": False,
         "ai_area_biometry": False,
         "ai_area_critical": False,
         "ai_area_education": False,
@@ -90,6 +85,11 @@ def _ensure_assessment_fields() -> None:
         "ai_area_law_enforcement": False,
         "ai_area_migration": False,
         "ai_area_justice": False,
+        "ai_nutzer_interaktion": False,
+        "ai_emotionserkennung_kategorisierung": False,
+        "ai_deepfake": False,
+        "ai_texte_oeffentliches_interesse": False,      # Neu aus Leitfaden
+        "ai_menschliche_redaktionshoheit": False,       # Neu aus Leitfaden
         "ai_gpai": False,
         "ai_gpai_flops": 0.0,
     }
@@ -98,13 +98,9 @@ def _ensure_assessment_fields() -> None:
         if not hasattr(assessment, field):
             setattr(assessment, field, default)
 
-# ============================================================================
-# FORTSCHRITTSANZEIGE
-# ============================================================================
 
 def _show_progress_bar() -> None:
-    """Zeigt eine Fortschrittsleiste an."""
-    steps_total = 6
+    steps_total = 5
     current_step = st.session_state.wizard_step + 1
     progress = current_step / steps_total
     
@@ -115,309 +111,144 @@ def _show_progress_bar() -> None:
         st.caption(f"Schritt {current_step} von {steps_total}")
 
 
+def _validate_basisdaten() -> bool:
+    """Validiert die Pflichtfelder des Basisdatenschritts."""
+    assessment = st.session_state.assessment
+    return bool(assessment.projektname and assessment.projektname.strip())
+
+
+def _step_scope_check() -> None:
+    st.subheader("🧭 Schritt 1: Scope-Gatekeeper")
+    st.info("IT-Übersetzung (Art. 3(1)): Ist das System tatsächlich ein KI-System, oder besteht eine Ausnahme?")
+
+    assessment = st.session_state.assessment
+
+    assessment.ai_is_machine_based = st.checkbox(
+        "Ist das System maschinengestützt und operiert es mit einer gewissen Autonomie?",
+        value=assessment.ai_is_machine_based,
+        help="Maschinengestützt bedeutet, dass das System auf Algorithmen basiert und selbstständig Daten verarbeitet."
+    )
+
+    assessment.ai_is_inferencing = st.checkbox(
+        "Leitet das System aus Eingabedaten Modelle ab, um Vorhersagen, Inhalte oder Entscheidungen zu generieren?",
+        value=assessment.ai_is_inferencing,
+        help="Inferenz bedeutet, dass das System ein Modell oder Regelwerk nutzt, um aus Daten eine Schlussfolgerung zu ziehen."
+    )
+
+    assessment.ai_exemption_research_or_military = st.checkbox(
+        "Wird das System ausschließlich für nationale Sicherheit/Militär oder reine wissenschaftliche Forschung vor Markteintritt genutzt?",
+        value=assessment.ai_exemption_research_or_military,
+        help="Art. 2-Ausnahmen gelten für Systeme, die nur vor Markteintritt oder in einem militärisch/sicherheitsrelevanten Forschungskontext verwendet werden."
+    )
+
+
 # ============================================================================
-# SCHRITT 0: BASISDATEN
+# SCHRITT 0: BASISDATEN & ROLLE
 # ============================================================================
 
-def _step_basisdaten() -> None:
-    """Erfasst Basisdaten über das KI-System."""
-    st.subheader("📝 Schritt 1: Basisdaten")
-    st.write("Beschreiben Sie das KI-System grundlegend.")
+def _step_basisdaten_und_rolle() -> None:
+    st.subheader("📝 Schritt 2: Basisdaten & Rolle")
+    st.write("Beschreiben Sie das KI-System und definieren Sie die organisatorische Rolle.")
     
     assessment = st.session_state.assessment
     
-    st.session_state.assessment.projektname = st.text_input(
-        "Name des KI-Systems",
-        value=assessment.projektname,
-        help="Z. B. 'Kreditvergabe-Chatbot', 'Emailfilter', 'Diagnose-Support'"
-    )
-    
-    st.session_state.assessment.fachbereich = st.text_input(
-        "Zuständiger Fachbereich",
-        value=assessment.fachbereich,
-        help="Z. B. 'FB 68', 'OSB',  'Referat 15'"
-    )
-    
-    st.session_state.assessment.zweck = st.text_area(
-        "Worum geht es? (Geschäftszweck)",
-        value=assessment.zweck,
-        height=100,
-        help="Kurze Beschreibung des Zwecks"
-    )
-    
-    st.session_state.assessment.funktionsweise = st.text_area(
-        "Wie funktioniert die KI technisch?",
-        value=assessment.funktionsweise,
-        height=100,
-        help="Z. B. 'Großes Sprachmodell', 'AddOn Fachverfahren'"
-    )
-    
-    st.session_state.assessment.nutzungsart = st.text_area(
-        "Wie wird die KI eingesetzt?",
-        value=assessment.nutzungsart,
-        height=100,
-        help="Z. B. 'Zur Supportanfrage-Routing', 'Zur Entscheidungsvorbereitung', 'Zur Analyse'"
-    )
+    assessment.projektname = st.text_input("Name des KI-Systems", value=assessment.projektname)
+    if not _validate_basisdaten():
+        st.warning("⚠️ Das Feld 'Projektname' darf nicht leer sein. Bitte geben Sie einen Namen für das KI-System ein.")
 
-
-# ============================================================================
-# SCHRITT 1: EU AI ACT - TEIL 1
-# ============================================================================
-
-def _step_ai_act_part1() -> None:
-    """EU AI Act Klassifizierung - Teil 1: Infrastruktur & Rechtswirkung."""
-    st.subheader("⚖️ Schritt 2: EU AI Act - Teil 1: Verbotene Systeme")
-    st.write("Klassifizierungsfragen nach EU Regulation on Artificial Intelligence.")
+    assessment.fachbereich = st.text_input("Zuständiger Fachbereich", value=assessment.fachbereich)
     
-    assessment = st.session_state.assessment
-    
-    # Rolle des Systems
-    st.session_state.assessment.ai_role_betreiber = st.checkbox(
-        "Wird das System von der Stadt in der Rolle des Betreibers betrieben?",
-        value=assessment.ai_role_betreiber,
-        help="Nach Osnabrücker Vorgabe ist nur die Betreiberrolle zulässig."
-    )
+    assessment.zweck = st.text_area("Worum geht es? (Geschäftszweck)", value=assessment.zweck, height=80)
+    assessment.funktionsweise = st.text_area("Wie funktioniert die KI technisch?", value=assessment.funktionsweise, height=80)
+    assessment.nutzungsart = st.text_area("Wie wird die KI eingesetzt?", value=assessment.nutzungsart, height=80)
     
     st.markdown("---")
-    st.write("**Prüfung auf unzulässige Praxen (Art. 5 EU AI Act)**")
-    st.session_state.assessment.ai_subliminal_harmful = st.checkbox(
-        "Beeinflusst das System Personen direkt oder unterschwellig in schadhafter Weise?",
+    st.write("**Rolle beim Einsatz des KI-Systems**")
+    
+    assessment.ai_role_betreiber = st.checkbox(
+        "Soll das KI-System in der Rolle als Betreiber (gem. Art. 3 EU KI-Verordnung) genutzt werden?",
+        value=assessment.ai_role_betreiber,
+        help="Alle anderen Rollen ziehen umfangreiche Dokumentationspflichten nach sich und werden für die Nutzung bei der Stadt Osnabrück nicht zugelassen."
+    )
+
+
+# ============================================================================
+# SCHRITT 1: VERBOTENE SYSTEME
+# ============================================================================
+
+def _step_verbotene_systeme() -> None:
+    st.subheader("🚫 Schritt 3: Verbotene KI-Systeme")
+    st.write("Prüfung auf unzulässige Praxen gemäß Art. 5 EU AI Act.")
+    
+    assessment = st.session_state.assessment
+    
+    assessment.ai_subliminal_harmful = st.checkbox(
+        "1. Beeinflusst das System direkt oder unterschwellig beteiligte Personen in schadhafter Weise?",
         value=assessment.ai_subliminal_harmful
     )
-    st.session_state.assessment.ai_exploits_vulnerability = st.checkbox(
-        "Adressiert das System Alter, geistige oder körperliche Behinderung in schadhafter Weise?",
+    
+    assessment.ai_exploits_vulnerability = st.checkbox(
+        "2. Adressiert das System in irgendeiner Weise das Alter oder eine geistige oder körperliche Behinderung in schadhafter Weise?",
         value=assessment.ai_exploits_vulnerability
     )
-    st.session_state.assessment.ai_social_scoring = st.checkbox(
-        "Bewertet das System die Vertrauenswürdigkeit basierend auf Verhalten oder Vorhersagen?",
+    
+    assessment.ai_social_scoring = st.checkbox(
+        "3. Bewertet das System die Vertrauenswürdigkeit einer Person auf Basis ihres Verhaltens oder vorhergesagten Verhaltens?",
         value=assessment.ai_social_scoring
     )
-    st.session_state.assessment.ai_biometric_identification = st.checkbox(
-        "Verwendet es biometrische Daten zur Identifizierung?",
+    
+    assessment.ai_biometric_identification = st.checkbox(
+        "4. Verwendet das System biometrische Daten zur Identifizierung von Personen?",
         value=assessment.ai_biometric_identification
     )
     
-    st.markdown("---")
-    
-    st.session_state.assessment.ai_kritische_infra = st.checkbox(
-        "Handelt es sich um eine kritische Infrastruktur oder beeinflusst das System solche?",
-        value=assessment.ai_kritische_infra,
-        help="Z. B. Stromnetze, Verkehrssysteme, Gesundheitssysteme"
-    )
-    
-    st.session_state.assessment.ai_personal = st.checkbox(
-        "Hat das KI-System Zugriff auf personenbezogene Daten?",
-        value=assessment.ai_personal,
-        help="Z. B. Namen, Email-Adressen, IP-Adressen"
-    )
-    
-    st.session_state.assessment.ai_rechtswirkung = st.checkbox(
-        "Erzeugt das System Entscheidungen mit Rechtswirkung?",
-        value=assessment.ai_rechtswirkung,
-        help="Entscheidungen, die echte Rechtsfolgen haben (z. B. Ablehnung eines Antrags)"
-    )
+    st.info("💡 **Hinweis:** Sollte eine dieser Fragen mit 'Ja' beantwortet werden, darf das System in dieser Form nicht eingesetzt werden.")
 
 
 # ============================================================================
-# SCHRITT 2: EU AI ACT - TEIL 2
+# SCHRITT 2: HOCHRISIKOSYSTEME
 # ============================================================================
 
-def _step_ai_act_part2() -> None:
-    """EU AI Act Klassifizierung - Teil 2: Biometrie & Bürger."""
-    st.subheader("⚖️ Schritt 3: EU AI Act - Teil 2")
-    st.write("Weitere Klassifizierungsfragen zu spezifischen Technologien und Kontexten.")
+def _step_hochrisiko() -> None:
+    st.subheader("⚖️ Schritt 4: Hochrisiko-Systeme")
+    st.write("Einstufungskriterien gemäß Art. 6, EU-Datenbank und Anhang III.")
     
     assessment = st.session_state.assessment
     
-    st.markdown("**Einsatzbereiche (Hochrisiko-Indikatoren)**")
-    col1, col2 = st.columns(2)
-    with col1:
-        st.session_state.assessment.ai_area_biometry = st.checkbox(
-            "Biometrie (z. B. Gesichtserkennung, Stimmerkennung)",
-            value=assessment.ai_area_biometry
-        )
-        st.session_state.assessment.ai_area_critical = st.checkbox(
-            "Kritische Infrastruktur (Wasser, Strom, Gas, Verwaltung)",
-            value=assessment.ai_area_critical
-        )
-        st.session_state.assessment.ai_area_education = st.checkbox(
-            "Bildung / Ausbildung", value=assessment.ai_area_education
-        )
-        st.session_state.assessment.ai_area_employment = st.checkbox(
-            "Beschäftigung / Personalmanagement", value=assessment.ai_area_employment
-        )
-    with col2:
-        st.session_state.assessment.ai_area_public_services = st.checkbox(
-            "Öffentliche Dienste (Notrufe, Kreditwürdigkeit)",
-            value=assessment.ai_area_public_services
-        )
-        st.session_state.assessment.ai_area_law_enforcement = st.checkbox(
-            "Strafverfolgung / Justiz", value=assessment.ai_area_law_enforcement
-        )
-        st.session_state.assessment.ai_area_migration = st.checkbox(
-            "Migration / Asyl / Grenzmanagement", value=assessment.ai_area_migration
-        )
-        st.session_state.assessment.ai_area_justice = st.checkbox(
-            "Rechtspflege", value=assessment.ai_area_justice
-        )
+    st.write("**Produkt- & Sicherheitskomponenten (Art. 6 Abs. 1)**")
+    assessment.ai_sicherheitskomponente = st.checkbox(
+        "1. Soll das System als Sicherheitskomponente für ein Produkt verwendet werden, das den EU-Harmonisierungsrechtsvorschriften unterliegt, oder ist es selbst ein solches Produkt?",
+        value=assessment.ai_sicherheitskomponente
+    )
+    
+    assessment.ai_konformitaetsbewertung = st.checkbox(
+        "2. Muss das KI-System (als Sicherheitskomponente) einer Konformitätsbewertung durch Dritte unterzogen werden?",
+        value=assessment.ai_konformitaetsbewertung
+    )
     
     st.markdown("---")
-    
-    st.session_state.assessment.ai_biometrie = st.checkbox(
-        "Nutzt das System biometrische Daten oder Erkennung?",
-        value=assessment.ai_biometrie,
-        help="Z. B. Gesichtserkennung, Fingerabdruckerkennung, Stimmerkennung"
+    st.write("**EU-Datenbank**")
+    assessment.ai_eu_datenbank_gelistet = st.checkbox(
+        "3. Ist das KI-System in der EU-Datenbank für Hochrisiko-KI-Systeme gelistet?",
+        value=assessment.ai_eu_datenbank_gelistet
     )
     
-    st.session_state.assessment.ai_buerger_interaktion = st.checkbox(
-        "Interagiert das System direkt mit Bürger*innen?",
-        value=assessment.ai_buerger_interaktion,
-        help="Z. B. Chatbot an der Website, automatisierte Anrufe, öffentliche Anwendungen"
-    )
-    
-    st.info(
-        "💡 **Hinweis**: Die Kombination dieser Antworten führt zu einer Klassifizierung "
-        "nach EU AI Act (Verboten / Hochrisiko / Transparenzpflicht / Minimal)."
-    )
-
-
-# ============================================================================
-# SCHRITT 3: DSGVO - TEIL 1
-# ============================================================================
-
-def _step_dsgvo_part1() -> None:
-    """DSGVO-Fragent - Teil 1: Datenarten."""
-    st.subheader("🔒 Schritt 4: DSGVO - Teil 1")
-    st.write("Datenschutz-Risikoanalyse nach EU-Datenschutzgrundverordnung.")
-    
-    assessment = st.session_state.assessment
-    
-    st.session_state.assessment.dsgvo_personenbezogen = st.checkbox(
-        "Verarbeitet das System personenbezogene Daten?",
-        value=assessment.dsgvo_personenbezogen,
-        help="Namen, Adressen, Mail, Telefon, IP-Adressen, Konten-IDs, etc."
-    )
-    
-    st.session_state.assessment.dsgvo_sensitive = st.checkbox(
-        "Verarbeitet das System besondere Kategorien (Art. 9 DSGVO)?",
-        value=assessment.dsgvo_sensitive,
-        help="Ethnie, Gesundheit, Gewerkschaft, biometrische Daten, genetische Daten, strafrechtliche Daten"
-    )
-    
-    st.session_state.assessment.dsgvo_datenmenge = st.radio(
-        "Wie groß ist die Datenmenge?",
-        options=["gering", "mittel", "gross"],
-        index=["gering", "mittel", "gross"].index(assessment.dsgvo_datenmenge),
-        help="Gering: <1000 Personen | Mittel: 1000-100k | Groß: >100k"
-    )
-
-
-# ============================================================================
-# SCHRITT 4: DSGVO - TEIL 2
-# ============================================================================
-
-def _step_dsgvo_part2() -> None:
-    """DSGVO-Fragen - Teil 2: Verarbeitung & Besonderheiten."""
-    st.subheader("🔒 Schritt 5: DSGVO - Teil 2")
-    st.write("Weitere Datenschutz-Risikoaspekte.")
-    
-    assessment = st.session_state.assessment
-    
-    st.session_state.assessment.dsgvo_profiling = st.checkbox(
-        "Erstellt das System Profile oder Segmentierungen?",
-        value=assessment.dsgvo_profiling,
-        help="Z. B. Risikogruppen, Zielgruppen, Kundentypen"
-    )
-    
-    st.session_state.assessment.dsgvo_auto_entscheidung = st.checkbox(
-        "Trifft das System automatisierte Einzelfall-Entscheidungen?",
-        value=assessment.dsgvo_auto_entscheidung,
-        help="Entscheidungen ohne menschliche Überprüfung (Art. 22 DSGVO)"
-    )
-    
-    st.session_state.assessment.dsgvo_drittland = st.checkbox(
-        "Werden Daten außerhalb der EU verarbeitet?",
-        value=assessment.dsgvo_drittland,
-        help="USA, Asien, oder andere Nicht-EWR-Länder"
-    )
-    
-    st.session_state.assessment.dsgvo_toms = st.radio(
-        "Sind Technische und Organisatorische Maßnahmen (TOMs) implementiert?",
-        options=["ja", "nein"],
-        index=0 if assessment.dsgvo_toms == "ja" else 1,
-        help="Verschlüsselung, Zugriffskontrolle, Audit-Logs, etc."
-    )
-
-
-# ============================================================================
-# SCHRITT 5: REVIEW & SUBMIT
-# ============================================================================
-
-def _step_review_and_submit(navigate) -> None:
-    """Review der Eingaben und Absenden für Bewertung."""
-    st.subheader("✅ Schritt 6: Überprüfung & Bewertung")
-    
-    assessment = st.session_state.assessment
-    
-    # Validierung
-    if not assessment.projektname or not assessment.zweck:
-        st.error("❌ Bitte füllen Sie mindestens Name und Zweck aus.")
-        return
-    
-    # Zusammenfassung anzeigen
-    st.markdown("#### 📋 Zusammenfassung der Eingaben")
+    st.markdown("---")
+    st.write("**Einsatzbereiche nach Anhang III (Hochrisiko-Indikatoren)**")
     
     col1, col2 = st.columns(2)
     with col1:
-        st.write(f"**Name:** {assessment.projektname}")
-        st.write(f"**Fachbereich:** {assessment.fachbereich}")
-        st.write(f"**Zweck:** {assessment.zweck[:100]}...")
+        assessment.ai_area_biometry = st.checkbox("a. Biometrische Identifizierung", value=assessment.ai_area_biometry)
+        assessment.ai_area_critical = st.checkbox("b. Verwaltung und Betrieb kritischer Infrastrukturen (Verwaltung, Gas, Wasser, Strom)", value=assessment.ai_area_critical)
+        assessment.ai_area_education = st.checkbox("c. Allgemeine und berufliche Bildung (Zugang, Bewertung)", value=assessment.ai_area_education)
+        assessment.ai_area_employment = st.checkbox("d. Beschäftigung, Personalmanagement und Zugang zu Selbstständigkeit", value=assessment.ai_area_employment)
     with col2:
-        # berechne maximale Anzahl der abgefragten Flags (struktur dupliziert aus _count_ai_act_flags)
-        total_ai_flags = len([
-            assessment.ai_role_betreiber,
-            assessment.ai_subliminal_harmful,
-            assessment.ai_exploits_vulnerability,
-            assessment.ai_social_scoring,
-            assessment.ai_biometric_identification,
-            assessment.ai_kritische_infra,
-            assessment.ai_personal,
-            assessment.ai_rechtswirkung,
-            assessment.ai_biometrie,
-            assessment.ai_buerger_interaktion,
-            assessment.ai_area_biometry,
-            assessment.ai_area_critical,
-            assessment.ai_area_education,
-            assessment.ai_area_employment,
-            assessment.ai_area_public_services,
-            assessment.ai_area_law_enforcement,
-            assessment.ai_area_migration,
-            assessment.ai_area_justice,
-        ])
-        st.write(f"**EU AI Act - Indikatoren ausgefüllt:** {_count_ai_act_flags(assessment)}/{total_ai_flags}")
-        st.write(f"**DSGVO - Risiko-Indikatoren:** {_count_dsgvo_flags(assessment)}/5")
-    
-    st.markdown("---")
-    
-    # Submit-Button
-    if st.button("🚀 Bewertung durchführen!", use_container_width=True, type="primary"):
-        _perform_assessment(navigate)
+        assessment.ai_area_public_services = st.checkbox("e. Zugänglichkeit grundlegender privater und öffentlicher Dienste", value=assessment.ai_area_public_services)
+        assessment.ai_area_law_enforcement = st.checkbox("f. Strafverfolgung", value=assessment.ai_area_law_enforcement)
+        assessment.ai_area_migration = st.checkbox("g. Migration, Asyl und Grenzkontrolle", value=assessment.ai_area_migration)
+        assessment.ai_area_justice = st.checkbox("h. Rechtspflege und demokratische Prozesse", value=assessment.ai_area_justice)
 
-
-def _count_ai_act_flags(assessment: AssessmentState) -> int:
-    """Zählt positive Flags für EU AI Act inkl. Osnabrück-Erweiterungen."""
-    return sum([
-        assessment.ai_role_betreiber,
-        assessment.ai_subliminal_harmful,
-        assessment.ai_exploits_vulnerability,
-        assessment.ai_social_scoring,
-        assessment.ai_biometric_identification,
-        assessment.ai_kritische_infra,
-        assessment.ai_personal,
-        assessment.ai_rechtswirkung,
-        assessment.ai_biometrie,
-        assessment.ai_buerger_interaktion,
-        # KPIs für Einsatzbereiche zählen ebenfalls als Indikatoren
+    is_annex_3 = any([
         assessment.ai_area_biometry,
         assessment.ai_area_critical,
         assessment.ai_area_education,
@@ -425,52 +256,112 @@ def _count_ai_act_flags(assessment: AssessmentState) -> int:
         assessment.ai_area_public_services,
         assessment.ai_area_law_enforcement,
         assessment.ai_area_migration,
-        assessment.ai_area_justice,
+        assessment.ai_area_justice
     ])
 
+    if is_annex_3:
+        st.info(
+            "Art. 6(3): Self-Downgrading ist möglich, wenn ein hochriskanter Auslöser vorliegt, das System aber eine eng begrenzte Hilfsaufgabe ohne eigene Entscheidungsrelevanz erfüllt."
+        )
+        assessment.ai_is_narrow_auxiliary_task = st.checkbox(
+            "Erfüllt das System NUR vorbereitende oder eng begrenzte Hilfsaufgaben ohne eigene Entscheidungsrelevanz?",
+            value=assessment.ai_is_narrow_auxiliary_task,
+            help="Diese Frage schützt vor zu leichter Hochrisikoeinstufung: Nur sehr enge Unterstützungsaufgaben können nach Art. 6 Abs. 3 abgemildert werden."
+        )
 
-def _count_dsgvo_flags(assessment: AssessmentState) -> int:
-    """Zählt positive DSGVO-Flags."""
-    return sum([
-        assessment.dsgvo_personenbezogen,
-        assessment.dsgvo_sensitive,
-        assessment.dsgvo_profiling,
-        assessment.dsgvo_auto_entscheidung,
-        assessment.dsgvo_drittland,
-    ])
+
+# ============================================================================
+# SCHRITT 3: BEGRENZTES RISIKO & SUBMIT
+# ============================================================================
+
+def _step_begrenztes_risiko(navigate) -> None:
+    st.subheader("🔔 Schritt 5: Begrenztes Risiko & Transparenzpflichten")
+    st.write("Spezifische Pflichten nach Art. 50 des EU AI Acts (In Kraft ab August 2026).")
+    
+    assessment = st.session_state.assessment
+    
+    # 1. Interaktion
+    assessment.ai_nutzer_interaktion = st.checkbox(
+        "1. Ist das System für die Interaktion mit natürlichen Personen (Mitarbeitende, Bürger*innen) bestimmt? (z.B. Chatbots)",
+        value=assessment.ai_nutzer_interaktion
+    )
+    
+    # 2. Emotionserkennung
+    assessment.ai_emotionserkennung_kategorisierung = st.checkbox(
+        "2. Ist das System zur Emotionserkennung oder biometrischen Kategorisierung bestimmt?",
+        value=assessment.ai_emotionserkennung_kategorisierung
+    )
+    
+    # 3. Deepfakes
+    assessment.ai_deepfake = st.checkbox(
+        "3. Erzeugt oder manipuliert das System Bild-, Ton- oder Videoinhalte, die als Deepfake eingestuft werden können?",
+        value=assessment.ai_deepfake
+    )
+    
+    st.markdown("---")
+    st.write("**Veröffentlichungen & Öffentlichkeitsarbeit**")
+    
+    # 4. Texte öffentlichen Interesses
+    assessment.ai_texte_oeffentliches_interesse = st.checkbox(
+        "4. Werden mit dem KI-System Texte generiert oder manipuliert, die veröffentlicht werden, um die Öffentlichkeit über Angelegenheiten von öffentlichem Interesse zu informieren? (z.B. Pressemitteilungen, Broschüren, FAQ-Webseiten)",
+        value=assessment.ai_texte_oeffentliches_interesse
+    )
+    
+    # Bedingte Frage: Falls Frage 4 JA ist, blenden wir die Frage nach der Redaktionshoheit ein
+    if assessment.ai_texte_oeffentliches_interesse:
+        st.info("ℹ️ **Prüfung der Ausnahme (Menschliche Kontrolle):**")
+        assessment.ai_menschliche_redaktionshoheit = st.checkbox(
+            "Werden diese generierten Texte vor der Veröffentlichung umfassend von einem Menschen überarbeitet oder einer redaktionellen Kontrolle unterzogen, bei der eine Person die volle redaktionelle Verantwortung übernimmt?",
+            value=assessment.ai_menschliche_redaktionshoheit,
+            help="Falls JA, entfällt die Kennzeichnungspflicht für den Bürger, da das Endprodukt als menschliche Schöpfung gilt. Das muss intern dokumentiert werden."
+        )
+    else:
+        # Falls der Haken bei Frage 4 entfernt wird, setzen wir die Ausnahme im Hintergrund zurück
+        assessment.ai_menschliche_redaktionshoheit = False
+    
+    st.markdown("---")
+    
+    # Validierung und Vorschau vor Absenden
+    if not assessment.projektname or not assessment.zweck:
+        st.warning("⚠️ Bitte füllen Sie in Schritt 1 mindestens Name und Zweck des Systems aus, um die Bewertung durchzuführen.")
+        return
+        
+    st.markdown("#### 📋 Zusammenfassung der Eingaben")
+    col1, col2 = st.columns(2)
+    with col1:
+        st.write(f"**Name:** {assessment.projektname}")
+        st.write(f"**Fachbereich:** {assessment.fachbereich}")
+    with col2:
+        st.write(f"**Betreiberrolle geplant?** {'Ja' if assessment.ai_role_betreiber else 'Nein'}")
+        
+    if st.button("🚀 Bewertung durchführen!", use_container_width=True, type="primary"):
+        _perform_assessment(navigate)
 
 
 def _perform_assessment(navigate) -> None:
-    """
-    Führt die Bewertung durch:
-    1. Ruft classify() auf
-    2. Ruft assess() auf
-    3. Speichert Ergebnisse in st.session_state
-    4. Navigiert zur result-Seite
-    """
+    from logic.ai_act import classify
+    from utils.helpers import save_assessment
+    
     assessment = st.session_state.assessment
     
-    # AI Act Klassifizierung
-    st.session_state.ai_act_result = classify(assessment)
-    
-    # DSGVO Risikoanalyse
-    st.session_state.dsgvo_result = assess(assessment)
-    
-    # Markiere als abgeschlossen
+    # AI Act Klassifizierung (die schreiben wir gleich als nächstes um)
+    ai_act_result = classify(assessment)
+    st.session_state.ai_act_result = ai_act_result
     st.session_state.assessment_completed = True
     
-    # Navigiere zur Ergebnis-Seite
-    st.success("✅ Bewertung abgeschlossen! Leite weiter...")
+    # Sofortiges Speichern in der neuen SQLite-Datenbank
+    save_assessment(assessment, ai_act_result)
+    
+    st.success("✅ Bewertung abgeschlossen und in der SQLite DB gespeichert!")
     st.balloons()
     navigate("result")
 
 
 # ============================================================================
-# NAVIGATION-BUTTONS
+# NAVIGATION
 # ============================================================================
 
 def _show_navigation_buttons(navigate) -> None:
-    """Zeigt Zurück/Weiter-Navigation."""
     col1, col2, col3 = st.columns(3)
     
     with col1:
@@ -485,10 +376,12 @@ def _show_navigation_buttons(navigate) -> None:
             navigate("dashboard")
     
     with col3:
-        is_last_step = st.session_state.wizard_step == 5
-        button_label = "✅ Bewertung" if is_last_step else "Weiter ➡️"
-        
-        if st.button(button_label, use_container_width=True, key="btn_wizard_next"):
-            if st.session_state.wizard_step < 5:
+        is_last_step = st.session_state.wizard_step == 4
+        can_continue = True
+        if st.session_state.wizard_step == 1:
+            can_continue = _validate_basisdaten()
+
+        if not is_last_step:
+            if st.button("Weiter ➡️", use_container_width=True, key="btn_wizard_next", disabled=not can_continue):
                 st.session_state.wizard_step += 1
                 st.rerun()

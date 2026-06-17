@@ -13,12 +13,6 @@ from typing import List
 class RiskClass(str, Enum):
     """
     Risikoklasse nach EU AI Act (Osnabrück-Implementierung).
-    
-    Hierarchie in aufsteigender Strenge:
-    - GERING: Keine spezifischen Anforderungen
-    - BEGRENZT: Transparenzpflichten
-    - HOCHRISIKO: Umfangreiche Compliance-Anforderungen
-    - VERBOTEN: System ist nicht zulässig
     """
     GERING = "Geringes Risiko"
     BEGRENZT = "Begrenztes Risiko"
@@ -30,196 +24,135 @@ class RiskClass(str, Enum):
 class TransparencyRequirement:
     """
     Transparenzpflicht für ein KI-System.
-    
-    Zentrale Verantwortung: Der Fachbereich muss diese umsetzen.
     """
     category: str
-    """Z.B. 'Interaktion mit Personen', 'Biometrische Kategorisierung', 'Deepfakes'"""
     requirement: str
-    """Konkrete Handlung, die umzusetzen ist"""
+    placement: str = ""          # Neu aus Leitfaden (z.B. "Fusszeile, Impressum")
+    wording_suggestion: str = "" # Neu aus Leitfaden (Konkrete Formulierungshilfe)
     mandatory: bool = True
-    """Ob die Anforderung verbindlich ist"""
-
 
 
 @dataclass
 class AssessmentState:
     """
     Erfasst alle Benutzereingaben im Wizard.
-    
-    Wird in st.session_state.assessment gespeichert und dient als
-    Basis für die Compliance-Analyse in ai_act.py und dsgvo.py.
+    Basis für die Compliance-Analyse in ai_act.py.
     """
     
     # === BASISDATEN ===
     projektname: str = ""
-    """Name des zu bewertenden KI-Systems"""
-    
     fachbereich: str = ""
-    """Verantwortlicher Fachbereich/Abteilung"""
-    
     zweck: str = ""
-    """Wofür wird die KI verwendet? (Geschäftszweck)"""
-    
     funktionsweise: str = ""
-    """Wie funktioniert die KI technisch?"""
-    
     nutzungsart: str = ""
-    """Wie wird die KI eingesetzt? (z. B. zur Entscheidungsfindung, Analyse, etc.)"""
     
-    # === EU AI ACT - RELEVANZPRÜFUNG ===
-    ai_kritische_infra: bool = False
-    """Ist das System eine kritische Infrastruktur oder steuert sie?"""
-    
-    ai_personal: bool = False
-    """Hat das System Zugriff auf personenbezogene Daten?"""
-    
-    ai_rechtswirkung: bool = False
-    """Erzeugt das System Entscheidungen mit echter Rechtswirkung?"""
-    
-    ai_biometrie: bool = False
-    """Nutzt das System Biometrische Daten? (Gesicht, Fingerabdruck, etc.)"""
-    
-    ai_buerger_interaktion: bool = False
-    """Interagiert das System direkt mit Bürgern/Bürgerinnen?"""
-    
-    # === OSNABRÜCK SPEZIFISCHE ERWEITERUNGEN ===
+    # === ROLLENPRÜFUNG (OSNABRÜCK-SPEZIFISCH) ===
     ai_role_betreiber: bool = False
-    """Wird das System in der Rolle des Betreibers genutzt? (andersfalls unzulässig)"""
-    
-    # Verbotene Praktiken
-    ai_subliminal_harmful: bool = False
-    """Nutzen des Systems zur schadhaften Beeinflussung (unterschwellig)"""
-    ai_exploits_vulnerability: bool = False
-    """Nutzt das System Alter/Behinderung zur Ausbeutung?"""
-    ai_social_scoring: bool = False
-    """Bewertet das System Vertrauenswürdigkeit aufgrund von Verhalten/Vorhersagen?"""
-    ai_biometric_identification: bool = False
-    """Verwendet das System biometrische Daten zur Identifizierung?"""
-    
-    # Hochrisiko-Bereiche (mehrfach auswählbar)
-    ai_area_biometry: bool = False
-    """Einsatz in biometrischen Bereichen (z. B. Gesichtserkennung)"""
-    ai_area_critical: bool = False
-    """Einsatz in kritischer Infrastruktur (Wasser, Strom, Gas, Verwaltung)"""
-    ai_area_education: bool = False
-    """Einsatz im Bildungsbereich"""
-    ai_area_employment: bool = False
-    """Einsatz in Beschäftigung/HR"""
-    ai_area_public_services: bool = False
-    """Einsatz in öffentlichen Diensten (Notrufe, Kreditwürdigkeit)"""
-    ai_area_law_enforcement: bool = False
-    """Einsatz in Strafverfolgung/Justiz"""
-    ai_area_migration: bool = False
-    """Einsatz in Migration/Asyl/Grenzmanagement"""
-    ai_area_justice: bool = False
-    """Einsatz im Bereich Rechtspflege"""
-    
-    # GPAI-Merkmale (optional)
-    ai_gpai: bool = False
-    """Ist das System ein General Purpose AI-Modell?"""
-    ai_gpai_flops: float = 0.0
-    """Trainingskapazität in FLOPS (nur relevant bei GPAI)"""
-    
-    # === DSGVO - DATENSCHUTZFRAGEN ===
-    dsgvo_personenbezogen: bool = False
-    """Verarbeitet das System Personenbezogene Daten?"""
-    
-    dsgvo_sensitive: bool = False
-    """Verarbeitet das System besondere Kategorien? (Ethnie, Gesundheit, etc.)"""
-    
-    dsgvo_profiling: bool = False
-    """Erstellt das System Profile oder Segmentierungen?"""
-    
-    dsgvo_auto_entscheidung: bool = False
-    """Trifft das System automatisierte Einzelfallentscheidungen?"""
-    
-    dsgvo_drittland: bool = False
-    """Werden Daten außerhalb der EU verarbeitet?"""
-    
-    dsgvo_datenmenge: str = "gering"
-    """Umfang: 'gering' | 'mittel' | 'gross'"""
-    
-    dsgvo_toms: str = "ja"
-    """Sind Technische und Organisatorische Maßnahmen implementiert? 'ja' | 'nein'"""
+    """Soll das KI-System in der Rolle als Betreiber genutzt werden? (Einzig zulässige Rolle)"""
 
+    # === VERBOTENE SYSTEME (ART. 5) ===
+    ai_subliminal_harmful: bool = False
+    ai_exploits_vulnerability: bool = False
+    ai_social_scoring: bool = False
+    ai_biometric_identification: bool = False
+
+    # === SCOPE-GATEKEEPER (ART. 3 / ART. 2) ===
+    ai_is_machine_based: bool = True
+    """Ist das System maschinengestützt und operiert mit einer gewissen Autonomie?"""
+
+    ai_is_inferencing: bool = True
+    """Leitet das System aus Eingabedaten Modelle ab, um Vorhersagen, Inhalte oder Entscheidungen zu generieren?"""
+
+    ai_exemption_research_or_military: bool = False
+    """Wird das System ausschließlich für nationale Sicherheit/Militär oder reine wissenschaftliche Forschung vor Markteintritt genutzt?"""
+
+    ai_is_narrow_auxiliary_task: bool = False
+    """Erfüllt das System NUR vorbereitende oder eng begrenzte Hilfsaufgaben ohne eigene Entscheidungsrelevanz?"""
+
+    # === HOCHRISIKOSYSTEME (ART. 6 & ANHANG III) ===
+    # Neu aus Checkliste: Produkt-Sicherheitskomponenten (Art. 6 Abs. 1)
+    ai_sicherheitskomponente: bool = False
+    """Sicherheitskomponente für ein Produkt, das EU-Harmonisierungsvorschriften unterliegt, oder selbst ein solches Produkt"""
+    
+    ai_konformitaetsbewertung: bool = False
+    """Muss das KI-System einer externen Konformitätsbewertung unterzogen werden?"""
+    
+    # Neu aus Checkliste: EU-Datenbank-Prüfung
+    ai_eu_datenbank_gelistet: bool = False
+    """Ist das KI-System bereits in der EU-Datenbank für Hochrisiko-KI-Systeme gelistet?"""
+
+    # Anhang III Bereiche
+    ai_area_biometry: bool = False
+    ai_area_critical: bool = False
+    ai_area_education: bool = False
+    ai_area_employment: bool = False
+    ai_area_public_services: bool = False
+    ai_area_law_enforcement: bool = False
+    ai_area_migration: bool = False
+    ai_area_justice: bool = False
+    
+    # Bestandsvariablen (für Kompatibilität mit dem Rest der App)
+    ai_kritische_infra: bool = False
+    ai_personal: bool = False
+    ai_rechtswirkung: bool = False
+    ai_biometrie: bool = False
+
+    # === BEGRENZTES RISIKO / TRANSPARENZ (ART. 50) ===
+    ai_nutzer_interaktion: bool = False
+    """Korrektur: Ist das System für die Interaktion mit natürlichen Personen bestimmt? (Ehemals ai_buerger_interaktion)"""
+    
+    # Neu aus Checkliste: Emotionserkennung / Kategorisierung getrennt von Identifizierung
+    ai_emotionserkennung_kategorisierung: bool = False
+    """Ist das System zur Emotionserkennung oder biometrischen Kategorisierung bestimmt?"""
+    
+    # Neu aus Checkliste: Deepfakes
+    ai_deepfake: bool = False
+    """Erzeugt oder manipuliert das System Bild-, Ton- oder Videoinhalte (Deepfakes)?"""
+
+    # === GPAI ===
+    ai_gpai: bool = False
+    ai_gpai_flops: float = 0.0
+
+    # === NEU AUS TRANSPARENZ_KI.MD ===
+    ai_texte_oeffentliches_interesse: bool = False
+    """Werden mit dem System Texte erzeugt, um die Öffentlichkeit über Angelegenheiten von öffentlichem Interesse zu informieren?"""
+    
+    ai_menschliche_redaktionshoheit: bool = False
+    """Werden die generierten Texte umfassend von einem Menschen überarbeitet, redaktionell kontrolliert und die redaktionelle Verantwortung übernommen?"""
 
 @dataclass
 class AIActResult:
     """
     Klassifizierungsergebnis nach EU AI Act.
-    
-    Wird von ai_act.py erzeugt und enthält:
-    - Klassifizierung (Verboten/Hochrisiko/Transparent/Minimal)
-    - Begründung
-    - Konkrete Anforderungen und Transparenzpflichten
     """
-    
     classification: str
-    """'Verboten' | 'Hochrisiko' | 'Transparenzpflicht' | 'Minimales Risiko'"""
-    
     reasoning: str
-    """Kurze, verständliche Begründung für die Klassifizierung"""
-    
     risk_class: RiskClass = RiskClass.GERING
-    """Objekt-basierte Risikoklassifizierung (VERBOTEN, HOCHRISIKO, BEGRENZT, GERING)"""
-    
     requirements: List[str] = field(default_factory=list)
-    """Konkrete Anforderungen/Maßnahmen aus dem EU AI Act"""
-    
     transparency_requirements: List[TransparencyRequirement] = field(default_factory=list)
-    """Liste der Transparenzpflichten für den Fachbereich"""
 
 
+# === DSGVO ERGÄNZUNG ===
+# Wird von helpers.py beim Laden/Exportieren historischer Daten verlangt
 @dataclass
 class DSGVOResult:
     """
-    DSGVO-Risikoanalyse-Ergebnis.
-    
-    Wird von dsgvo.py erzeugt und bewertet das Datenschutzrisiko strukturiert.
-    KEINE rechtliche Auskunft, nur technische Indikatoren.
+    Struktur für das DSGVO-Ergebnis.
     """
-    
-    risk_level: str
-    """'Hoch' | 'Mittel' | 'Niedrig' - aggregiertes Risikoniveau"""
-    
-    requires_dsfa: bool
-    """Ist eine DSFA (Datenschutz-Folgenabschätzung) wahrscheinlich erforderlich?"""
-    
+    risk_level: str = "Niedrig"
+    requires_dsfa: bool = False
     findings: List[str] = field(default_factory=list)
-    """Konkrete Erkenntnisse/Risikoindikationen, die identifiziert wurden"""
 
 
 @dataclass
 class ComplianceAssessment:
     """
     Komplettes Bewertungsergebnis.
-    
-    Kombiniert:
-    - Eingaben (AssessmentState)
-    - AI-Act-Klassifizierung (AIActResult)
-    - DSGVO-Risiko (DSGVOResult)
-    - Metadaten (Zeitstempel)
-    
-    Dies ist das Hauptergebnis und wird zum Anzeigen/Exportieren verwendet.
     """
-    
     assessment_state: AssessmentState
-    """Die Benutzereingaben"""
-    
     ai_act_result: AIActResult
-    """Klassifizierung nach EU AI Act"""
-    
-    dsgvo_result: DSGVOResult
-    """DSGVO-Risikoanalyse"""
-    
+    dsgvo_result: DSGVOResult = field(default_factory=lambda: DSGVOResult())
     timestamp: datetime = field(default_factory=datetime.now)
-    """Wann wurde diese Bewertung durchgeführt?"""
     
     def summary(self) -> str:
-        """Gibt eine kurze Ein-Zeilen-Zusammenfassung zurück."""
-        return (
-            f"{self.assessment_state.projektname} → "
-            f"AI Act: {self.ai_act_result.classification}, "
-            f"DSGVO Risk: {self.dsgvo_result.risk_level}"
-        )
+        return f"{self.assessment_state.projektname} → {self.ai_act_result.classification}"

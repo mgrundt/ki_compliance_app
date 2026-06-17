@@ -1,525 +1,425 @@
 """
-Hilfsfunktionen und Utilities für die KI-Compliance-App.
-
-Dieses Modul enthält:
-- Session State Management
-- Gemeinsame UI-Komponenten
-- Validierungsfunktionen
-- Datenformatierung
-- Persistierung (Speichern/Laden)
-- PDF-Export
+Hilfsfunktionen für das KI-Compliance-Assessment.
+Zuständig für Session-State-Initialisierung und SQLite-Datenbank-Persistenz.
 """
 
-import streamlit as st
 import json
-import os
+import sqlite3
 from datetime import datetime
-from pathlib import Path
-from logic.models import AssessmentState
+import os
+import streamlit as st
 
+DB_FILE = "assessments.db"
 
-# ============================================================================
-# VERZEICHNISE & KONFIGURATION
-# ============================================================================
+def init_db() -> None:
+    """Initialisiert die SQLite-Datenbank und erstellt die Tabelle, falls nicht existent."""
+    conn = sqlite3.connect(DB_FILE)
+    cursor = conn.cursor()
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS assessments (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            projektname TEXT NOT NULL,
+            fachbereich TEXT,
+            classification TEXT,
+            timestamp TEXT,
+            raw_data TEXT NOT NULL
+        )
+    """)
+    conn.commit()
+    conn.close()
 
-ASSESSMENTS_DIR = Path("assessments")
-"""Verzeichnis, in dem Assessments gespeichert werden"""
-
-ASSESSMENTS_DIR.mkdir(exist_ok=True)
-"""Stelle sicher, dass das Verzeichnis existiert"""
-
-
-# ============================================================================
-# SESSION STATE INITIALIZATION
-# ============================================================================
 
 def initialize_session_state() -> None:
-    """
-    Initialisiert alle Session State Variablen mit Default-Werten.
-    
-    Sollte am Anfang von app.py aufgerufen werden.
-    """
-    
-    # Page Navigation
+    """Initialisiert die globalen Variablen im Streamlit Session State und die DB."""
     if "page" not in st.session_state:
         st.session_state.page = "dashboard"
-    
-    # Assessment-Daten
-    if "assessment" not in st.session_state:
-        st.session_state.assessment = AssessmentState()
-    
-    # Wizard-Fortschritt
     if "wizard_step" not in st.session_state:
         st.session_state.wizard_step = 0
-    
-    # Bewertungsergebnisse
     if "assessment_completed" not in st.session_state:
         st.session_state.assessment_completed = False
-    
-    if "ai_act_result" not in st.session_state:
-        st.session_state.ai_act_result = None
-    
-    if "dsgvo_result" not in st.session_state:
-        st.session_state.dsgvo_result = None
+        
+    # Datenbank beim App-Start initialisieren
+    init_db()
 
 
-# ============================================================================
-# VALIDIERUNGSFUNKTIONEN
-# ============================================================================
-
-def validate_assessment_state(assessment: AssessmentState) -> tuple[bool, str]:
+def save_assessment(assessment_state, ai_act_result, dsgvo_result=None) -> bool:
     """
-    Validiert einen AssessmentState auf Vollständigkeit.
-    
-    Args:
-        assessment: Der zu validierende AssessmentState
-    
-    Returns:
-        (is_valid: bool, message: str)
-        - is_valid: True wenn alle erforderlichen Felder gefüllt sind
-        - message: Fehlermeldung (falls is_valid=False) oder Erfolg-Message
+    Speichert ein komplettes Assessment in der SQLite-Datenbank.
     """
-    
-    # Pflichtfelder
-    if not assessment.projektname or assessment.projektname.strip() == "":
-        return False, "Projektname ist erforderlich"
-    
-    if not assessment.zweck or assessment.zweck.strip() == "":
-        return False, "Zweck ist erforderlich"
-    
-    # Warnung bei leeren optionalen Feldern (Fachbereich, Funktionsweise)
-    if not assessment.fachbereich or not assessment.funktionsweise:
-        return (
-            True,
-            "⚠️ Warnung: Einige Felder sind leer. Ergebnisse könnten ungenauer sein."
-        )
-    
-    return True, "✅ Assessment ist vollständig und gültig"
-
-
-def validate_non_empty_string(value: str, field_name: str) -> bool:
-    """Prüft, ob ein String nicht leer ist."""
-    if not value or value.strip() == "":
-        st.error(f"❌ {field_name} darf nicht leer sein")
-        return False
-    return True
-
-
-# ============================================================================
-# FORMATIERUNGSFUNKTIONEN
-# ============================================================================
-
-def format_classification_badge(classification: str) -> str:
-    """
-    Formatiert eine AI-Act-Klassifizierung als farbigen Badge.
-    
-    Args:
-        classification: Eine der: "Verboten", "Hochrisiko", "Transparenzpflicht", "Minimales Risiko"
-    
-    Returns:
-        String mit Emoji und Klassifizierung
-    """
-    badges = {
-        "Verboten": "🚫 Verboten",
-        "Hochrisiko": "⚠️ Hochrisiko",
-        "Transparenzpflicht": "📢 Transparenzpflicht",
-        "Minimales Risiko": "✅ Minimales Risiko",
-    }
-    return badges.get(classification, classification)
-
-
-def format_risk_level_badge(risk_level: str) -> str:
-    """
-    Formatiert ein DSGVO-Risikolevel als farbigen Badge.
-    
-    Args:
-        risk_level: Einer von: "Hoch", "Mittel", "Niedrig"
-    
-    Returns:
-        String mit Emoji und Risikolevel
-    """
-    badges = {
-        "Hoch": "🔴 Hoch",
-        "Mittel": "🟡 Mittel",
-        "Niedrig": "🟢 Niedrig",
-    }
-    return badges.get(risk_level, risk_level)
-
-
-def shorten_text(text: str, max_length: int = 100) -> str:
-    """
-    Kürzt einen Text auf max_length Zeichen und fügt "..." hinzu.
-    
-    Args:
-        text: Der zu kürzende Text
-        max_length: Maximale Länge (default: 100)
-    
-    Returns:
-        Gekürzter Text (falls länger) oder Original
-    """
-    if len(text) > max_length:
-        return text[:max_length] + "..."
-    return text
-
-
-# ============================================================================
-# UI-HILFSFUNKTIONEN
-# ============================================================================
-
-def show_metric_card(label: str, value: str, icon: str = "ℹ️") -> None:
-    """
-    Zeigt eine Metrik-Karte in der Sidebar oder im Main-Bereich.
-    
-    Args:
-        label: Beschriftung
-        value: Der Wert
-        icon: Optional ein Emoji-Icon
-    """
-    st.metric(label=f"{icon} {label}", value=value)
-
-
-def show_info_box(title: str, content: str, icon: str = "ℹ️") -> None:
-    """Zeigt eine Info-Box."""
-    st.info(f"**{icon} {title}**\n\n{content}")
-
-
-def show_warning_box(title: str, content: str) -> None:
-    """Zeigt eine Warn-Box."""
-    st.warning(f"**⚠️ {title}**\n\n{content}")
-
-
-def show_error_box(title: str, content: str) -> None:
-    """Zeigt eine Fehler-Box."""
-    st.error(f"**❌ {title}**\n\n{content}")
-
-
-def show_success_box(title: str, content: str) -> None:
-    """Zeigt eine Erfolgs-Box."""
-    st.success(f"**✅ {title}**\n\n{content}")
-
-
-# ============================================================================
-# PERSISTIERUNG - SPEICHERN & LADEN
-# ============================================================================
-
-def save_assessment(assessment: AssessmentState, ai_act_result, dsgvo_result) -> str:
-    """
-    Speichert ein Assessment-Ergebnis als JSON-Datei.
-    
-    Args:
-        assessment: AssessmentState-Objekt
-        ai_act_result: AIActResult-Objekt
-        dsgvo_result: DSGVOResult-Objekt
-    
-    Returns:
-        Pfad der gespeicherten Datei
-    
-    Raises:
-        Exception: Falls speichern fehlschlägt
-    """
-    
-    # Generiere eindeutigen Dateinamen basierend auf Zeit
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    safe_name = assessment.projektname.replace(" ", "_").replace("/", "_")[:30]
-    filename = f"{timestamp}_{safe_name}.json"
-    filepath = ASSESSMENTS_DIR / filename
-    
-    # Daten zusammenstellen
-    assessment_data = {
-        "timestamp": datetime.now().isoformat(),
-        "assessment": assessment_to_dict(assessment),
-        "ai_act_result": {
-            "classification": ai_act_result.classification,
-            "reasoning": ai_act_result.reasoning,
-            "requirements": ai_act_result.requirements,
-            "risk_class": ai_act_result.risk_class.name if hasattr(ai_act_result, 'risk_class') else None,
-            "transparency_requirements": [
-                {"category": t.category, "requirement": t.requirement, "mandatory": t.mandatory}
-                for t in getattr(ai_act_result, 'transparency_requirements', [])
-            ],
-        },
-        "dsgvo_result": {
-            "risk_level": dsgvo_result.risk_level,
-            "requires_dsfa": dsgvo_result.requires_dsfa,
-            "findings": dsgvo_result.findings,
+    try:
+        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        
+        # Tiefere Objekte für die granulare Speicherung vorbereiten
+        # (Nutzt __dict__, da es sich um Dataclasses handelt)
+        full_export_data = {
+            "assessment": assessment_state.__dict__,
+            "ai_act_result": ai_act_result.__dict__ if ai_act_result else {},
+            "dsgvo_result": dsgvo_result.__dict__ if dsgvo_result else {},
+            "timestamp": timestamp
         }
-    }
-    
-    # Speichern
-    try:
-        with open(filepath, "w", encoding="utf-8") as f:
-            json.dump(assessment_data, f, ensure_ascii=False, indent=2)
-        return str(filepath)
-    except Exception as e:
-        raise Exception(f"Fehler beim Speichern: {e}")
+        
+        # Enums und komplexe Objekte im JSON-String bereinigen
+        if ai_act_result and hasattr(ai_act_result, 'risk_class'):
+            full_export_data["ai_act_result"]["risk_class"] = ai_act_result.risk_class.value
+            
+        if ai_act_result and ai_act_result.transparency_requirements:
+            full_export_data["ai_act_result"]["transparency_requirements"] = [
+                req.__dict__ for req in ai_act_result.transparency_requirements
+            ]
 
-
-def load_assessment(filepath: str) -> dict:
-    """
-    Lädt ein gespeichertes Assessment aus einer JSON-Datei.
-    
-    Args:
-        filepath: Pfad zur JSON-Datei
-    
-    Returns:
-        Dictionary mit Assessment-Daten
-    
-    Raises:
-        Exception: Falls laden fehlschlägt
-    """
-    try:
-        with open(filepath, "r", encoding="utf-8") as f:
-            return json.load(f)
+        conn = sqlite3.connect(DB_FILE)
+        cursor = conn.cursor()
+        
+        # Wir prüfen, ob bereits ein Eintrag mit exakt diesem Projektnamen existiert (für Updates)
+        # Alternativ könnte man eine ID im Session-State mitschreiben.
+        cursor.execute(
+            "SELECT id FROM assessments WHERE projektname = ?", 
+            (assessment_state.projektname,)
+        )
+        existing = cursor.fetchone()
+        
+        if existing:
+            # Update des bestehenden Datensatzes
+            cursor.execute("""
+                UPDATE assessments 
+                SET fachbereich = ?, classification = ?, timestamp = ?, raw_data = ?
+                WHERE id = ?
+            """, (
+                assessment_state.fachbereich,
+                ai_act_result.classification if ai_act_result else "Unbekannt",
+                timestamp,
+                json.dumps(full_export_data, ensure_ascii=False),
+                existing[0]
+            ))
+        else:
+            # Neuer Eintrag
+            cursor.execute("""
+                INSERT INTO assessments (projektname, fachbereich, classification, timestamp, raw_data)
+                VALUES (?, ?, ?, ?, ?)
+            """, (
+                assessment_state.projektname,
+                assessment_state.fachbereich,
+                ai_act_result.classification if ai_act_result else "Unbekannt",
+                timestamp,
+                json.dumps(full_export_data, ensure_ascii=False)
+            ))
+            
+        conn.commit()
+        conn.close()
+        return True
     except Exception as e:
-        raise Exception(f"Fehler beim Laden: {e}")
+        print(f"Fehler beim Speichern in DB: {e}")
+        return False
 
 
 def load_all_assessments() -> list:
     """
-    Lädt alle gespeicherten Assessments aus dem assessments/ Verzeichnis.
-    
-    Returns:
-        Liste von Dictionaries mit Assessment-Metadaten
-        Sortiert nach neustem zuerst
+    Lädt eine Übersicht aller gespeicherten Assessments aus der Datenbank
+    für die Anzeige im Dashboard.
     """
-    assessments = []
-    
-    if not ASSESSMENTS_DIR.exists():
+    try:
+        conn = sqlite3.connect(DB_FILE)
+        conn.row_factory = sqlite3.Row  # Erlaubt Zugriff via Spaltennamen
+        cursor = conn.cursor()
+        cursor.execute("SELECT id, projektname, fachbereich, classification, timestamp FROM assessments ORDER BY timestamp DESC")
+        rows = cursor.fetchall()
+        conn.close()
+        
+        assessments = []
+        for row in rows:
+            assessments.append({
+                "filepath": str(row["id"]),  # Wir missbrauchen 'filepath' als ID, um Dashboard-Code nicht zu brechen
+                "projektname": row["projektname"],
+                "fachbereich": row["fachbereich"],
+                "classification": row["classification"],
+                "timestamp": row["timestamp"]
+            })
+        return assessments
+    except Exception as e:
+        print(f"Fehler beim Laden aus DB: {e}")
         return []
-    
-    # Lade alle JSON-Dateien
-    for filepath in sorted(ASSESSMENTS_DIR.glob("*.json"), reverse=True):
-        try:
-            data = load_assessment(str(filepath))
-            assessment_meta = {
-                "filepath": str(filepath),
-                "timestamp": data.get("timestamp", ""),
-                "projektname": data.get("assessment", {}).get("projektname", "Unbekannt"),
-                "classification": data.get("ai_act_result", {}).get("classification", "—"),
-                "risk_level": data.get("dsgvo_result", {}).get("risk_level", "—"),
-            }
-            assessments.append(assessment_meta)
-        except Exception:
-            # Überspringe defekte Dateien
-            continue
-    
-    return assessments
 
 
-def delete_assessment(filepath: str) -> bool:
+def load_assessment(db_id: str) -> dict:
     """
-    Löscht ein gespeichertes Assessment.
-    
-    Args:
-        filepath: Pfad zur zu löschenden Datei
-    
-    Returns:
-        True wenn erfolgreich, False sonst
+    Lädt das vollständige JSON-Datenkonstrukt eines bestimmten Assessments anhand der ID.
     """
     try:
-        path = Path(filepath)
-        if path.exists():
-            path.unlink()
-            return True
-        return False
-    except Exception:
-        return False
+        conn = sqlite3.connect(DB_FILE)
+        cursor = conn.cursor()
+        cursor.execute("SELECT raw_data FROM assessments WHERE id = ?", (int(db_id),))
+        row = cursor.fetchone()
+        conn.close()
+        
+        if row:
+            return json.loads(row[0])
+        raise Exception("Datensatz nicht gefunden")
+    except Exception as e:
+        print(f"Fehler beim Laden des Einzel-Assessments: {e}")
+        raise e
 
 
-# ============================================================================
-# PDF-EXPORT
-# ============================================================================
-
-def generate_pdf_report(assessment: AssessmentState, ai_act_result, dsgvo_result) -> bytes:
-    """
-    Generiert einen PDF-Report mit den Bewertungsergebnissen.
-    
-    Args:
-        assessment: AssessmentState-Objekt
-        ai_act_result: AIActResult-Objekt
-        dsgvo_result: DSGVOResult-Objekt
-    
-    Returns:
-        PDF als bytes (für st.download_button)
-    
-    Hinweis: Nutzt fpdf2 library
-    """
-    
+def delete_assessment(db_id: str) -> bool:
+    """Löscht ein Assessment anhand seiner ID aus der Datenbank."""
     try:
-        from fpdf import FPDF
-    except ImportError:
-        raise ImportError(
-            "fpdf2 ist nicht installiert. "
-            "Bitte installieren Sie mit: pip install fpdf2"
-        )
+        conn = sqlite3.connect(DB_FILE)
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM assessments WHERE id = ?", (int(db_id),))
+        conn.commit()
+        conn.close()
+        return True
+    except Exception as e:
+        print(f"Fehler beim Löschen in DB: {e}")
+        return False
+
+def generate_pdf_report(assessment, ai_act_result, dsgvo_result=None) -> bytes:
+    """
+    Generiert einen vollständigen, strukturierten PDF-Bericht basierend auf den
+    Eingaben und der Klassifizierung der Stadt Osnabrück.
+    Bereinigt kritische Unicode-Zeichen für die Standard-Helvetica-Schriftart
+    und listet am Ende alle Ja/Nein-Antworten der Wizard-Seiten detailliert auf.
+    """
+    from fpdf import FPDF
+    from datetime import datetime
     
-    # Sanitize texts to replace unsupported characters
-    assessment.projektname = assessment.projektname.replace("•", "-")
-    assessment.fachbereich = assessment.fachbereich.replace("•", "-")
-    assessment.zweck = assessment.zweck.replace("•", "-")
+    # Hilfsfunktion zur Bereinigung von inkompatiblen Unicode-Zeichen
+    def clean_txt(text: str) -> str:
+        if not text:
+            return "-"
+        text = text.replace("—", "-").replace("–", "-")
+        return text.encode('latin1', 'replace').decode('latin1')
     
-    ai_act_result.classification = ai_act_result.classification.replace("•", "-")
-    ai_act_result.reasoning = ai_act_result.reasoning.replace("•", "-")
-    ai_act_result.requirements = [req.replace("•", "-") for req in ai_act_result.requirements]
-    if hasattr(ai_act_result, 'transparency_requirements') and ai_act_result.transparency_requirements:
-        for t in ai_act_result.transparency_requirements:
-            if isinstance(t, dict):
-                t['category'] = t['category'].replace("•", "-")
-                t['requirement'] = t['requirement'].replace("•", "-")
-            else:
-                t.category = t.category.replace("•", "-")
-                t.requirement = t.requirement.replace("•", "-")
+    # Hilfsfunktion für die Formatierung von Booleans im Protokoll
+    def fmt_bool(val: bool) -> str:
+        return "[ JA ]" if val else "[ NEIN ]"
     
-    dsgvo_result.risk_level = dsgvo_result.risk_level.replace("•", "-")
-    dsgvo_result.findings = [finding.replace("•", "-") for finding in dsgvo_result.findings]
-    
-    # Erstelle PDF
-    pdf = FPDF()
-    pdf.set_auto_page_break(auto=True, margin=10)
+    class CompliancePDF(FPDF):
+        def header(self):
+            self.set_font("Helvetica", "B", 10)
+            self.set_text_color(100, 100, 100)
+            self.cell(0, 10, clean_txt("Stadt Osnabrück - KI-Compliance-Assessment (EU AI Act)"), ln=1, align="R")
+            self.line(10, 18, 200, 18)
+            self.ln(5)
+            
+        def footer(self):
+            self.set_y(-15)
+            self.set_font("Helvetica", "I", 8)
+            self.set_text_color(120, 120, 120)
+            self.cell(0, 10, f"Seite {self.page_no()}", align="C")
+
+    pdf = CompliancePDF()
     pdf.add_page()
     
-    # === HEADER ===
-    pdf.set_font("Helvetica", "B", 20)
-    pdf.cell(pdf.w - 20, 15, "KI-Compliance-Assessment Report", align="C", ln=1)
+    # --- TITEL ---
+    pdf.set_font("Helvetica", "B", 18)
+    pdf.set_text_color(0, 51, 102) # Dunkelblau
+    pdf.cell(0, 12, clean_txt(f"Compliance-Bericht: {assessment.projektname}"), ln=1)
     
     pdf.set_font("Helvetica", "", 10)
-    timestamp = datetime.now().strftime("%d.%m.%Y %H:%M:%S")
-    pdf.cell(pdf.w - 20, 5, f"Erstellt: {timestamp}", align="C", ln=1)
+    pdf.set_text_color(50, 50, 50)
+    pdf.cell(0, 6, clean_txt(f"Verantwortlicher Fachbereich: {assessment.fachbereich}"), ln=1)
+    pdf.cell(0, 6, f"Erstellt am: {datetime.now().strftime('%d.%m.%Y %H:%M')}", ln=1)
     pdf.ln(5)
     
-    # === BASISDATEN ===
+    # --- EINSTUFUNG ---
+    pdf.set_font("Helvetica", "B", 14)
+    pdf.set_text_color(0, 0, 0)
+    pdf.cell(0, 10, "1. Einstufung nach EU AI Act", ln=1)
+    
+    bg_color = (240, 240, 240)
+    text_color = (0, 0, 0)
+    classification_label = ai_act_result.classification if hasattr(ai_act_result, "classification") else "Unbekannt"
+    if classification_label == "Verboten":
+        bg_color, text_color = (255, 204, 204), (204, 0, 0)
+    elif classification_label == "Hochrisiko":
+        bg_color, text_color = (255, 229, 204), (204, 102, 0)
+    elif classification_label == "Transparenzpflicht":
+        bg_color, text_color = (204, 229, 255), (0, 102, 204)
+        
+    pdf.set_fill_color(*bg_color)
+    pdf.set_text_color(*text_color)
     pdf.set_font("Helvetica", "B", 12)
-    pdf.cell(0, 8, "1. Systeminformationen", ln=1)
+
+    risk_label = None
+    if hasattr(ai_act_result, "risk_class") and ai_act_result.risk_class is not None:
+        risk_label = ai_act_result.risk_class.value
+    elif hasattr(ai_act_result, "classification"):
+        risk_label = ai_act_result.classification
+
+    if not risk_label:
+        risk_label = ai_act_result.classification if hasattr(ai_act_result, "classification") else "Unbekannt"
+
+    pdf.cell(0, 10, clean_txt(f" Ermitteltes Risikoniveau: {risk_label}"), ln=1, fill=True)
     
+    # Begründung
+    pdf.set_text_color(0, 0, 0)
+    pdf.set_font("Helvetica", "B", 10)
+    pdf.cell(0, 8, "Begründung:", ln=1)
     pdf.set_font("Helvetica", "", 10)
-    pdf.cell(0, 5, f"Projektname: {assessment.projektname}", ln=1)
+    pdf.multi_cell(0, 5, clean_txt(ai_act_result.reasoning))
+    pdf.ln(5)
     
-    pdf.cell(0, 5, f"Fachbereich: {assessment.fachbereich}", ln=1)
+    # --- DETAILS ZUM SYSTEM ---
+    pdf.set_font("Helvetica", "B", 14)
+    pdf.cell(0, 10, "2. Projektdetails", ln=1)
+    pdf.set_font("Helvetica", "", 10)
     
-    pdf.cell(0, 5, f"Zweck: {assessment.zweck}", ln=1)
-    
+    details = [
+        ("Geschäftszweck", assessment.zweck),
+        ("Technische Funktionsweise", assessment.funktionsweise),
+        ("Nutzungsart im Fachbereich", assessment.nutzungsart)
+    ]
+    for label, val in details:
+        pdf.set_font("Helvetica", "B", 10)
+        pdf.cell(0, 6, f"{label}:", ln=1)
+        pdf.set_font("Helvetica", "", 10)
+        pdf.multi_cell(0, 5, clean_txt(val))
+        pdf.ln(2)
+        
+    # --- MAẞNAHMEN & ANFORDERUNGEN ---
     pdf.ln(3)
-    
-    # === EU AI ACT ===
-    pdf.set_font("Helvetica", "B", 12)
-    pdf.cell(0, 8, "2. EU AI Act - Klassifizierung", ln=1)
-    
+    pdf.set_font("Helvetica", "B", 14)
+    pdf.cell(0, 10, "3. Erforderliche Maßnahmen und Handlungspflichten", ln=1)
     pdf.set_font("Helvetica", "", 10)
-    pdf.cell(0, 5, f"Klasse: {ai_act_result.classification}", ln=1)
-    
-    pdf.cell(0, 5, "Begründung:", ln=1)
-    pdf.multi_cell(pdf.w - 20, 10, ai_act_result.reasoning)
     
     if ai_act_result.requirements:
-        pdf.cell(0, 5, "Anforderungen:", ln=1)
         for req in ai_act_result.requirements:
-            pdf.set_x(pdf.get_x() + 5)
-            pdf.multi_cell(pdf.w - 25, 10, f"- {req}")
-    
-    # Transparenzpflichten
-    if getattr(ai_act_result, 'transparency_requirements', None):
-        pdf.cell(0, 5, "Transparenzpflichten:", ln=1)
-        for t in ai_act_result.transparency_requirements:
-            category = t.get('category', getattr(t, 'category', ''))
-            requirement = t.get('requirement', getattr(t, 'requirement', ''))
-            pdf.set_x(pdf.get_x() + 5)
-            pdf.multi_cell(pdf.w - 25, 10, f"- {category}: {requirement}")
-    
-    pdf.ln(3)
-    
-    # === DSGVO ===
-    pdf.set_font("Helvetica", "B", 12)
-    pdf.cell(0, 8, "3. DSGVO - Risikoanalyse", ln=1)
-    
+            pdf.multi_cell(0, 5, f"- {clean_txt(req)}")
+            pdf.ln(1)
+    else:
+        pdf.cell(0, 6, "Keine spezifischen Maßnahmen definiert.", ln=1)
+        
+    # --- TRANSPARENZPFLICHTEN DETAILS ---
+    if ai_act_result.transparency_requirements:
+        pdf.ln(5)
+        pdf.set_font("Helvetica", "B", 14)
+        pdf.cell(0, 10, "4. Spezifische Kennzeichnungsvorgaben (Art. 50 KI-VO)", ln=1)
+        
+        for idx, t_req in enumerate(ai_act_result.transparency_requirements, 1):
+            if isinstance(t_req, dict):
+                req_category = t_req.get("category", "-")
+                req_requirement = t_req.get("requirement", "-")
+                req_placement = t_req.get("placement", "")
+                req_wording = t_req.get("wording_suggestion", "")
+            else:
+                req_category = t_req.category if hasattr(t_req, 'category') else "-"
+                req_requirement = t_req.requirement if hasattr(t_req, 'requirement') else "-"
+                req_placement = t_req.placement if hasattr(t_req, 'placement') else ""
+                req_wording = t_req.wording_suggestion if hasattr(t_req, 'wording_suggestion') else ""
+
+            pdf.set_font("Helvetica", "B", 11)
+            pdf.set_text_color(0, 51, 102)
+            pdf.cell(0, 8, f"Typ {idx}: {clean_txt(req_category)}", ln=1)
+            pdf.set_text_color(0, 0, 0)
+            
+            pdf.set_font("Helvetica", "B", 10)
+            pdf.cell(40, 6, "Anforderung:", ln=1)
+            pdf.set_font("Helvetica", "", 10)
+            pdf.multi_cell(0, 5, clean_txt(req_requirement))
+            pdf.ln(1)
+            
+            if req_placement:
+                pdf.set_font("Helvetica", "B", 10)
+                pdf.cell(40, 6, "Platzierung:", ln=1)
+                pdf.set_font("Helvetica", "", 10)
+                pdf.multi_cell(0, 5, clean_txt(req_placement))
+                pdf.ln(1)
+                
+            if req_wording:
+                pdf.set_font("Helvetica", "B", 10)
+                pdf.cell(40, 6, "Formulierungshilfe:", ln=1)
+                pdf.set_font("Helvetica", "I", 10)
+                pdf.set_text_color(80, 80, 80)
+                pdf.multi_cell(0, 5, clean_txt(req_wording))
+                pdf.set_text_color(0, 0, 0)
+            
+            pdf.ln(4)
+            pdf.line(10, pdf.get_y(), 200, pdf.get_y())
+            pdf.ln(4)
+
+    # --- NEU: ANTWORTEN-PROTOKOLL FÜR MAXIMALE NACHVOLLZIEHBARKEIT ---
+    pdf.add_page() # Startet das Protokoll auf einer frischen Seite
+    pdf.set_font("Helvetica", "B", 14)
+    pdf.cell(0, 10, "5. Protokoll der Wizard-Eingaben (Antworten)", ln=1)
+    pdf.ln(2)
+
+    # Gruppe 1: Rolle
+    pdf.set_font("Helvetica", "B", 11)
+    pdf.set_fill_color(245, 245, 245)
+    pdf.cell(0, 6, " Organisatorische Rolle", ln=1, fill=True)
     pdf.set_font("Helvetica", "", 10)
-    pdf.cell(0, 5, f"Risikolevel: {dsgvo_result.risk_level}", ln=1)
-    
-    dsfa_text = "Ja" if dsgvo_result.requires_dsfa else "Nein"
-    pdf.cell(0, 5, f"DSFA erforderlich: {dsfa_text}", ln=1)
-    
-    if dsgvo_result.findings:
-        pdf.cell(0, 5, "Erkenntnisse:", ln=1)
-        for finding in dsgvo_result.findings:
-            pdf.set_x(pdf.get_x() + 5)
-            pdf.multi_cell(pdf.w - 25, 10, f"- {finding}")
-    
-    pdf.ln(3)
-    
-    # === FOOTER ===
-    pdf.set_font("Helvetica", "", 8)
-    pdf.set_text_color(128, 128, 128)
-    pdf.cell(pdf.w - 20, 5, "© Stadt Osnabrück - KI-Compliance-Tool", align="C", ln=1)
-    
-    # Gib PDF als bytes zurück
-    return bytes(pdf.output(dest='S'))
+    pdf.cell(160, 6, clean_txt("Nutzung geplant in der einzig zulässigen Rolle als 'Betreiber'?"), ln=0)
+    pdf.set_font("Helvetica", "B", 10)
+    pdf.cell(30, 6, fmt_bool(assessment.ai_role_betreiber), ln=1, align="R")
+    pdf.ln(2)
 
-
-# ============================================================================
-# DATEN-EXPORT-HILFEN
-# ============================================================================
-
-def assessment_to_dict(assessment: AssessmentState) -> dict:
-    """
-    Konvertiert ein AssessmentState-Objekt in ein Dictionary.
+    # Gruppe 2: Verbotene Systeme
+    pdf.set_font("Helvetica", "B", 11)
+    pdf.cell(0, 6, " Unzulässige Praktiken / Verbotene Systeme (Art. 5 KI-VO)", ln=1, fill=True)
+    pdf.set_font("Helvetica", "", 10)
     
-    Nützlich für JSON/CSV-Export.
-    """
-    return {
-        "projektname": assessment.projektname,
-        "fachbereich": assessment.fachbereich,
-        "zweck": assessment.zweck,
-        "funktionsweise": assessment.funktionsweise,
-        "nutzungsart": assessment.nutzungsart,
-        "ai_kritische_infra": assessment.ai_kritische_infra,
-        "ai_personal": assessment.ai_personal,
-        "ai_rechtswirkung": assessment.ai_rechtswirkung,
-        "ai_biometrie": assessment.ai_biometrie,
-        "ai_buerger_interaktion": assessment.ai_buerger_interaktion,
-        "ai_role_betreiber": assessment.ai_role_betreiber,
-        "ai_subliminal_harmful": assessment.ai_subliminal_harmful,
-        "ai_exploits_vulnerability": assessment.ai_exploits_vulnerability,
-        "ai_social_scoring": assessment.ai_social_scoring,
-        "ai_biometric_identification": assessment.ai_biometric_identification,
-        "ai_area_biometry": assessment.ai_area_biometry,
-        "ai_area_critical": assessment.ai_area_critical,
-        "ai_area_education": assessment.ai_area_education,
-        "ai_area_employment": assessment.ai_area_employment,
-        "ai_area_public_services": assessment.ai_area_public_services,
-        "ai_area_law_enforcement": assessment.ai_area_law_enforcement,
-        "ai_area_migration": assessment.ai_area_migration,
-        "ai_area_justice": assessment.ai_area_justice,
-        "ai_gpai": assessment.ai_gpai,
-        "ai_gpai_flops": assessment.ai_gpai_flops,
-        "dsgvo_personenbezogen": assessment.dsgvo_personenbezogen,
-        "dsgvo_sensitive": assessment.dsgvo_sensitive,
-        "dsgvo_profiling": assessment.dsgvo_profiling,
-        "dsgvo_auto_entscheidung": assessment.dsgvo_auto_entscheidung,
-        "dsgvo_drittland": assessment.dsgvo_drittland,
-        "dsgvo_datenmenge": assessment.dsgvo_datenmenge,
-        "dsgvo_toms": assessment.dsgvo_toms,
-    }
+    verbotene_fragen = [
+        ("Direkte oder unterschwellige Beeinflussung in schadhafter Weise?", assessment.ai_subliminal_harmful),
+        ("Ausnutzung von Schwachstellen (Alter, Behinderung) in schadhafter Weise?", assessment.ai_exploits_vulnerability),
+        ("Bewertung der Vertrauenswürdigkeit (Social Scoring)?", assessment.ai_social_scoring),
+        ("Biometrische Daten zur Fernidentifizierung von Personen?", assessment.ai_biometric_identification)
+    ]
+    for frage, status in verbotene_fragen:
+        pdf.cell(160, 6, clean_txt(frage), ln=0)
+        pdf.set_font("Helvetica", "B", 10)
+        pdf.cell(30, 6, fmt_bool(status), ln=1, align="R")
+        pdf.set_font("Helvetica", "", 10)
+    pdf.ln(2)
 
-
-# ============================================================================
-# LOGGING-HILFEN (für Audits)
-# ============================================================================
-
-def log_assessment_started(assessment_name: str) -> None:
-    """
-    Logt, dass ein neues Assessment gestartet wurde.
+    # Gruppe 3: Hochrisiko Kriterien
+    pdf.set_font("Helvetica", "B", 11)
+    pdf.cell(0, 6, " Hochrisiko-Kriterien (Art. 6 & Anhang III)", ln=1, fill=True)
+    pdf.set_font("Helvetica", "", 10)
     
-    Hinweis: In der aktuellen Implementierung nur ein Placeholder.
-    In Produktion könnte dies in einer Datenbank oder Log-Datei gespeichert werden.
-    """
-    # TODO: Echtes Logging implementieren
-    pass
+    hochrisiko_fragen = [
+        ("Sicherheitskomponente für ein harmonisiertes Produkt?", assessment.ai_sicherheitskomponente),
+        ("Muss das System einer externen Konformitätsbewertung unterzogen werden?", assessment.ai_konformitaetsbewertung),
+        ("Bereits gelistet in der offiziellen EU-Hochrisiko-Datenbank?", assessment.ai_eu_datenbank_gelistet),
+        ("Anhang III: Biometrische Identifizierung?", assessment.ai_area_biometry),
+        ("Anhang III: Verwaltung/Betrieb kritischer Infrastrukturen?", assessment.ai_area_critical),
+        ("Anhang III: Allgemeine und berufliche Bildung?", assessment.ai_area_education),
+        ("Anhang III: Beschäftigung, Personalmanagement und HR?", assessment.ai_area_employment),
+        ("Anhang III: Zugang zu grundlegenden privaten/öffentlichen Diensten?", assessment.ai_area_public_services),
+        ("Anhang III: Bereich Strafverfolgung?", assessment.ai_area_law_enforcement),
+        ("Anhang III: Bereich Migration, Asyl und Grenzkontrolle?", assessment.ai_area_migration),
+        ("Anhang III: Rechtspflege und demokratische Prozesse?", assessment.ai_area_justice)
+    ]
+    for frage, status in hochrisiko_fragen:
+        pdf.cell(160, 6, clean_txt(frage), ln=0)
+        pdf.set_font("Helvetica", "B", 10)
+        pdf.cell(30, 6, fmt_bool(status), ln=1, align="R")
+        pdf.set_font("Helvetica", "", 10)
+    pdf.ln(2)
 
-
-def log_assessment_completed(assessment_name: str, classification: str, risk_level: str) -> None:
-    """
-    Logt, dass ein Assessment abgeschlossen wurde.
+    # Gruppe 4: Transparenzpflichten
+    pdf.set_font("Helvetica", "B", 11)
+    pdf.cell(0, 6, " Spezifische Transparenzkriterien (Art. 50 KI-VO)", ln=1, fill=True)
+    pdf.set_font("Helvetica", "", 10)
     
-    Hinweis: In der aktuellen Implementierung nur ein Placeholder.
-    """
-    # TODO: Echtes Logging implementieren
-    pass
+    transparenz_fragen = [
+        ("Direkte Interaktion mit natürlichen Personen (z.B. Chatbots)?", assessment.ai_nutzer_interaktion),
+        ("Einsatz zur Emotionserkennung oder biometrischen Kategorisierung?", assessment.ai_emotionserkennung_kategorisierung),
+        ("Erzeugung oder Manipulation von synthetischen Medien (Deepfakes)?", assessment.ai_deepfake),
+        ("Generierung von Texten zu Angelegenheiten von öffentlichem Interesse?", assessment.ai_texte_oeffentliches_interesse),
+        ("Ausnahme aktiv: Umfassende menschliche Redaktionshoheit vorhanden?", assessment.ai_menschliche_redaktionshoheit)
+    ]
+    for frage, status in transparenz_fragen:
+        pdf.cell(160, 6, clean_txt(frage), ln=0)
+        pdf.set_font("Helvetica", "B", 10)
+        pdf.cell(30, 6, fmt_bool(status), ln=1, align="R")
+        pdf.set_font("Helvetica", "", 10)
+
+    # --- SICHERER BINÄR-EXPORT ---
+    try:
+        raw_pdf_bytes = pdf.output()
+        if raw_pdf_bytes is None:
+            raw_pdf_bytes = pdf.output(dest='S')
+        return bytes(raw_pdf_bytes)
+    except Exception as pdf_export_error:
+        print(f"Kritischer FPDF-Exportfehler: {pdf_export_error}")
+        return bytes()

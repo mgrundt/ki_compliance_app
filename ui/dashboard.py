@@ -1,27 +1,17 @@
 """
 Dashboard - Einstiegsseite der KI-Compliance-App.
-
-Diese Seite ist die Lobby der Anwendung und bietet:
-- Willkommensnachricht
-- Button zum Starten einer neuen Bewertung
-- Überblick über die App-Funktionalität
-- Liste bisheriger Assessments
 """
 
 import streamlit as st
 from logic.models import AssessmentState, ComplianceAssessment
 from utils import helpers
+import pandas as pd
 
 
 def show(navigate):
     """
-    Rendert die Dashboard-Seite.
-    
-    Args:
-        navigate: Funktion zum Navigieren zu anderen Seiten
-                 (navigate("wizard"), navigate("result"), etc.)
+    Rendert die Dashboard-Seite mit Tabellenansicht und korrigierter Button-Logik.
     """
-    
     # === HEADER ===
     st.set_page_config(
         page_title="KI-System Klassifizierung",
@@ -32,42 +22,14 @@ def show(navigate):
     st.title("⚖️ KI-System Klassifizierung")
     st.markdown("---")
     
-    # === WILLKOMMENSNACHRICHT ===
-    col1, col2 = st.columns([2, 1])
-    
-    with col1:
-        st.markdown("""
-        ### Klassifizierung von KI-Systeme nach EU AI Act & DSGVO
+    # ============================================================================
+    # SIDEBAR - NAVIGATION & HAUPTBUTTONS
+    # ============================================================================
+    with st.sidebar:
+        st.header("🎮 Navigation")
+        st.markdown("Verwalten Sie hier Ihre Assessments.")
         
-        - **EU AI Act**: Klassifizierung nach Risikoniveau und erforderlichen Maßnahmen
-        - **DSGVO**: Datenschutz-Risikoanalyse und Anforderungen
-        
-        #### Wie funktioniert's?
-        
-        1. **Wizard starten**: Aktiv Fragen zum KI-System beantworten
-        2. **Automatische Bewertung**: AI Act- und DSGVO-Klassifizierung
-        3. **Ergebnisse anzeigen**: Detaillierte Einschätzungen und Anforderungen
-        4. **PDF-Export** (optional): Dokumentation für Ihre Governance
-        """)
-    
-    with col2:
-        # etwas Abstand nach oben bringen
-        st.markdown("\n\n")
-        st.info(
-            """
-            **Version:** 1.0  
-            **Status:** Alpha  
-            
-            ⚠️ *Keine rechtliche Auskunft - nur Risikobewertung*
-            """
-        )
-    
-    st.markdown("---")
-    
-    # === HAUPTBUTTONS ===
-    col_action1, col_action2, col_action3 = st.columns(3)
-    
-    with col_action1:
+        # Button 1: Neues Assessment
         if st.button(
             "🚀 Neues Assessment starten",
             key="btn_new_assessment",
@@ -76,17 +38,18 @@ def show(navigate):
         ):
             _initialize_new_assessment()
             navigate("wizard")
-    
-    with col_action2:
+        
+        # FIX: Button ist jetzt ausgegraut, wenn das Assessment bereits ABGESCHLOSSEN wurde
+        button_disabled = not _has_existing_assessment() or st.session_state.get("assessment_completed", False)
         if st.button(
             "📋 Letztes Assessment fortsetzen",
             key="btn_continue_assessment",
             use_container_width=True,
-            disabled=not _has_existing_assessment()
+            disabled=button_disabled
         ):
             navigate("wizard")
-    
-    with col_action3:
+        
+        # Button 3: Ergebnisse anzeigen
         if st.button(
             "✅ Ergebnisse anzeigen",
             key="btn_show_results",
@@ -94,102 +57,55 @@ def show(navigate):
             disabled=not _has_completed_assessment()
         ):
             navigate("result")
-    
-    st.markdown("---")
-    
-    # === FEATURE-ÜBERSICHT ===
-    st.subheader("📊 App-Features")
-    
-    col_f1, col_f2, col_f3 = st.columns(3)
-    
-    with col_f1:
+            
+        st.markdown("---")
+        st.caption("Stadt Osnabrück — IT-Governance")
+
+    # ============================================================================
+    # HAUPTBEREICH
+    # ============================================================================
+    col1, col2 = st.columns([2, 1])
+    with col1:
         st.markdown("""
-        #### EU AI Act
-        - Regelbasierte Klassifizierung
-        - 4 Risikoklassen
-        - Konkrete Anforderungen
+        ### Klassifizierung von KI-Systemen nach EU AI Act
+        
+        - **EU AI Act**: Klassifizierung nach Risikoniveau und erforderlichen Maßnahmen
+        
+        #### Wie funktioniert's?
+        1. **Wizard starten**: Aktiv Fragen zum KI-System in der Sidebar über den Button starten.
+        2. **Automatische Bewertung**: AI Act-Klassifizierung erfolgt im Hintergrund.
+        3. **Ergebnisse anzeigen**: Detaillierte Einschätzungen und Anforderungen einsehen.
+        4. **PDF-Export**: Dokumentation für Ihre Governance herunterladen.
         """)
-    
-    with col_f2:
-        st.markdown("""
-        #### DSGVO
-        - Datenschutz-Risikoanalyse
-        - DSFA-Erfordernis-Check
-        - Bestimmung des Risikoniveaus
-        """)
-    
-    with col_f3:
-        st.markdown("""
-        #### Governance
-        - Session-basierte Assessments
-        - Wiederverwendbare Vorlagen
-        - Audit-Trail (Timestamp)
+    with col2:
+        st.info("""
+            **Version:** 1.0  
+            **Status:** Alpha  
+            ⚠️ *Keine rechtliche Auskunft - nur Risikobewertung*
         """)
     
     st.markdown("---")
     
-    # === BISHERIGE ASSESSMENTS ===
+    # Tabelle und Aktionen anzeigen
     _show_saved_assessments(navigate)
-    
-    st.markdown("---")
-    st.subheader("❓ Häufige Fragen")
-    
-    with st.expander("Was ist ein KI-System?"):
-        st.write("""
-        Ein KI-System ist jede Softwarelösung, die Algorithmen des maschinellen Lernens, 
-        der Statistik oder neuronale Netze nutzt, um Entscheidungen zu treffen, 
-        Vorhersagen zu machen oder Inhalte zu generieren.
-        
-        Beispiele:
-        - Chatbots, Sprachassistenten
-        - Automatisierte Kreditvergabe
-        - Gesichtserkennung
-        - Sentiment-Analyse
-        """)
-    
-    with st.expander("Wann ist eine DSFA erforderlich?"):
-        st.write("""
-        Eine Datenschutz-Folgenabschätzung (DSFA) ist nach Art. 35 DSGVO erforderlich bei:
-        
-        - Automatisierten Entscheidungsfindung mit Rechtswirkung
-        - Großflächiger systematischer Überwachung
-        - Verarbeitung großer Mengen sensibler Daten
-        
-        Wenn Sie sich unsicher sind, führt dieses Tool Sie durch die Analyse.
-        """)
-    
-    with st.expander("Ist dieses Tool eine Rechtsberatung?"):
-        st.write("""
-        **Nein.** Dieses Tool ist ein **technisches Bewertungsinstrument**, keine Rechtsberatung.
-        
-        Es bietet strukturierte Risikoindikationen basierend auf Eingaben.
-        Für verbindliche Rechtsauskünfte konsultieren Sie Ihre Rechtsabteilung.
-        """)
     
     st.markdown("---")
     st.caption("© Stadt Osnabrück - Governance & KI-Compliance")
 
 
 # ============================================================================
-# PRIVATE HILFSFUNKTIONEN (für Session-State-Management)
+# PRIVATE HILFSFUNKTIONEN
 # ============================================================================
 
 def _initialize_new_assessment() -> None:
-    """
-    Initialisiert ein neues Assessment im Session State.
-    
-    Setzt st.session_state.assessment auf ein leeres AssessmentState,
-    und st.session_state.wizard_step auf 0 (erste Frage).
-    """
+    """Initialisiert ein neues Assessment im Session State."""
     st.session_state.assessment = AssessmentState()
     st.session_state.wizard_step = 0
     st.session_state.assessment_completed = False
     st.session_state.ai_act_result = None
-    st.session_state.dsgvo_result = None
 
 
 def _has_existing_assessment() -> bool:
-    """Prüft, ob ein Assessment im Session State existiert."""
     return (
         "assessment" in st.session_state and
         st.session_state.assessment is not None and
@@ -198,74 +114,91 @@ def _has_existing_assessment() -> bool:
 
 
 def _has_completed_assessment() -> bool:
-    """Prüft, ob ein Assessment abgeschlossen wurde."""
     return (
         _has_existing_assessment() and
         st.session_state.get("assessment_completed", False) and
-        st.session_state.get("ai_act_result") is not None and
-        st.session_state.get("dsgvo_result") is not None
+        st.session_state.get("ai_act_result") is not None
     )
 
 
 def _show_saved_assessments(navigate) -> None:
-    """Zeigt eine Liste der gespeicherten Assessments an."""
-    st.subheader("📚 Bisherige Assessments")
+    """Zeigt das KI-Register in Tabellenform mit separater Nachbearbeitungsfunktion."""
+    st.subheader("📚 Bisherige Assessments (Datenbank)")
     
-    # Lade alle Assessments
     assessments = helpers.load_all_assessments()
-    
     if not assessments:
-        st.info("Noch keine Assessments gespeichert. Starten Sie ein neues Assessment, um zu beginnen!")
+        st.info("Noch keine Assessments in der Datenbank gespeichert. Starten Sie ein neues Assessment in der Sidebar!")
         return
     
-    st.write(f"**{len(assessments)} gespeicherte(s) Assessment(s):**")
+    table_data = []
+    for ass in assessments:
+        raw_class = ass['classification']
+        risikoklasse = "Geringes Risiko"
+        massnahmen = "Keine spezifischen Pflichten"
+        
+        if raw_class == "Verboten":
+            risikoklasse = "Verboten"
+            massnahmen = "Nicht zulässig"
+        elif raw_class == "Hochrisiko":
+            risikoklasse = "Hochrisiko"
+            massnahmen = "Umfangreiche Compliance-Pflichten / In OS unzulässig"
+        elif raw_class in ["Transparenzpflicht", "Begrenztes Risiko"]:
+            risikoklasse = "Begrenztes Risiko"
+            massnahmen = "Transparenzpflicht"
+            
+        table_data.append({
+            "ID": ass['filepath'],
+            "Name": ass['projektname'],
+            "Fachbereich": ass['fachbereich'],
+            "Risikoklasse": risikoklasse,
+            "Maßnahmen": massnahmen,
+            "Datum": ass['timestamp']
+        })
     
-    # Zeige als Tabelle
-    for idx, assessment in enumerate(assessments, 1):
-        with st.expander(
-            f"{idx}. {assessment['projektname']} — "
-            f"{assessment['classification']} | "
-            f"{assessment['risk_level']} "
-            f"({assessment['timestamp']})"
-        ):
-            col1, col2, col3 = st.columns(3)
-            
-            with col1:
-                if st.button(
-                    "👁️ Anzeigen",
-                    key=f"btn_view_{idx}",
-                    use_container_width=True
-                ):
-                    _load_assessment_and_show(assessment['filepath'], navigate)
-            
-            with col2:
-                if st.button(
-                    "📥 PDF",
-                    key=f"btn_pdf_{idx}",
-                    use_container_width=True
-                ):
-                    _load_and_download_pdf(assessment['filepath'])
-            
-            with col3:
-                if st.button(
-                    "🗑️ Löschen",
-                    key=f"btn_delete_{idx}",
-                    use_container_width=True
-                ):
-                    if helpers.delete_assessment(assessment['filepath']):
-                        st.success("Assessment gelöscht!")
-                        st.rerun()
-                    else:
-                        st.error("Fehler beim Löschen")
+    df = pd.DataFrame(table_data)
+    st.dataframe(df[["Name", "Risikoklasse", "Maßnahmen", "Datum", "Fachbereich"]], use_container_width=True, hide_index=True)
+    
+    st.markdown("---")
+    st.write("⚙️ **Aktionen für bestehende Datensätze:**")
+    
+    options_map = {f"{ass['projektname']} ({ass['timestamp']})": ass['filepath'] for ass in assessments}
+    selected_label = st.selectbox("Wählen Sie ein Assessment aus der Tabelle aus:", list(options_map.keys()))
+    
+    if selected_label:
+        selected_id = options_map[selected_label]
+        
+        # 4 Spalten für die 4 Aktionen (Anzeigen, Nachbearbeiten, PDF, Löschen)
+        col1, col2, col3, col4 = st.columns(4)
+        
+        with col1:
+            if st.button("👁️ Ergebnisse anzeigen", key="btn_view_tbl", use_container_width=True):
+                _load_assessment_and_show(selected_id, navigate, edit_mode=False)
+                
+        with col2:
+            # FIX: Neuer Zusatzbutton zur gezielten Nachbearbeitung geschlossener Datensätze
+            if st.button("✏️ Nachbearbeiten", key="btn_edit_tbl", use_container_width=True):
+                _load_assessment_and_show(selected_id, navigate, edit_mode=True)
+                
+        with col3:
+            if st.button("📥 PDF-Bericht laden", key="btn_pdf_tbl", use_container_width=True):
+                _load_and_download_pdf(selected_id)
+                
+        with col4:
+            if st.button("🗑️ Permanent löschen", key="btn_delete_tbl", use_container_width=True, type="primary"):
+                if helpers.delete_assessment(selected_id):
+                    st.success("Erfolgreich gelöscht!")
+                    st.rerun()
+                else:
+                    st.error("Fehler beim Löschen aus der Datenbank")
 
 
-def _load_assessment_and_show(filepath: str, navigate) -> None:
-    """Lädt ein Assessment und zeigt es an."""
+def _load_assessment_and_show(filepath: str, navigate, edit_mode: bool = False) -> None:
+    """Lädt ein Assessment aus der DB. Springt bei edit_mode=True in den Wizard, sonst zum Ergebnis."""
     try:
         data = helpers.load_assessment(filepath)
-        
-        # Lade Daten in Session State
         assessment_dict = data.get("assessment", {})
+        nutzer_interaktion = assessment_dict.get("ai_nutzer_interaktion", assessment_dict.get("ai_buerger_interaktion", False))
+        
         assessment = AssessmentState(
             projektname=assessment_dict.get("projektname", ""),
             fachbereich=assessment_dict.get("fachbereich", ""),
@@ -277,6 +210,9 @@ def _load_assessment_and_show(filepath: str, navigate) -> None:
             ai_exploits_vulnerability=assessment_dict.get("ai_exploits_vulnerability", False),
             ai_social_scoring=assessment_dict.get("ai_social_scoring", False),
             ai_biometric_identification=assessment_dict.get("ai_biometric_identification", False),
+            ai_sicherheitskomponente=assessment_dict.get("ai_sicherheitskomponente", False),
+            ai_konformitaetsbewertung=assessment_dict.get("ai_konformitaetsbewertung", False),
+            ai_eu_datenbank_gelistet=assessment_dict.get("ai_eu_datenbank_gelistet", False),
             ai_area_biometry=assessment_dict.get("ai_area_biometry", False),
             ai_area_critical=assessment_dict.get("ai_area_critical", False),
             ai_area_education=assessment_dict.get("ai_area_education", False),
@@ -291,23 +227,16 @@ def _load_assessment_and_show(filepath: str, navigate) -> None:
             ai_personal=assessment_dict.get("ai_personal", False),
             ai_rechtswirkung=assessment_dict.get("ai_rechtswirkung", False),
             ai_biometrie=assessment_dict.get("ai_biometrie", False),
-            ai_buerger_interaktion=assessment_dict.get("ai_buerger_interaktion", False),
-            dsgvo_personenbezogen=assessment_dict.get("dsgvo_personenbezogen", False),
-            dsgvo_sensitive=assessment_dict.get("dsgvo_sensitive", False),
-            dsgvo_profiling=assessment_dict.get("dsgvo_profiling", False),
-            dsgvo_auto_entscheidung=assessment_dict.get("dsgvo_auto_entscheidung", False),
-            dsgvo_drittland=assessment_dict.get("dsgvo_drittland", False),
-            dsgvo_datenmenge=assessment_dict.get("dsgvo_datenmenge", "gering"),
-            dsgvo_toms=assessment_dict.get("dsgvo_toms", "ja"),
+            ai_nutzer_interaktion=nutzer_interaktion,
+            ai_emotionserkennung_kategorisierung=assessment_dict.get("ai_emotionserkennung_kategorisierung", False),
+            ai_deepfake=assessment_dict.get("ai_deepfake", False),
+            ai_texte_oeffentliches_interesse=assessment_dict.get("ai_texte_oeffentliches_interesse", False),
+            ai_menschliche_redaktionshoheit=assessment_dict.get("ai_menschliche_redaktionshoheit", False),
         )
         
         st.session_state.assessment = assessment
-        st.session_state.assessment_completed = True
-        st.session_state.wizard_step = 0
         
-        # Rekonstruiere die Ergebnis-Objekte
-        from logic.models import AIActResult, DSGVOResult
-        
+        from logic.models import AIActResult
         ai_act_data = data.get("ai_act_result", {})
         st.session_state.ai_act_result = AIActResult(
             classification=ai_act_data.get("classification", ""),
@@ -315,30 +244,30 @@ def _load_assessment_and_show(filepath: str, navigate) -> None:
             requirements=ai_act_data.get("requirements", []),
         )
         
-        dsgvo_data = data.get("dsgvo_result", {})
-        st.session_state.dsgvo_result = DSGVOResult(
-            risk_level=dsgvo_data.get("risk_level", "Niedrig"),
-            requires_dsfa=dsgvo_data.get("requires_dsfa", dsgvo_data.get("requires_dpia", False)),
-            findings=dsgvo_data.get("findings", []),
-        )
-        
-        st.success("Assessment geladen! Navigiere zur Ergebnisseite...")
-        navigate("result")
-    
+        # Logische Verzweigung je nach gedrücktem Button
+        if edit_mode:
+            st.session_state.assessment_completed = False # Entsperren für Fortsetzen-Button im Zustand "In Bearbeitung"
+            st.session_state.wizard_step = 0              # Start bei Schritt 1
+            st.success("Datensatz geladen. Sie befinden sich nun im Bearbeitungsmodus.")
+            navigate("wizard")
+        else:
+            st.session_state.assessment_completed = True  # Bleibt gesperrt
+            st.session_state.wizard_step = 0
+            navigate("result")
+            
     except Exception as e:
         st.error(f"Fehler beim Laden des Assessments: {e}")
 
 
 def _load_and_download_pdf(filepath: str) -> None:
-    """Lädt ein Assessment und generiert PDF zum Download."""
+    """Lädt ein Assessment aus der DB und stößt den Binärdownload an."""
     try:
         data = helpers.load_assessment(filepath)
-        
-        # Rekonstruiere Objekte
         from logic.models import AssessmentState, AIActResult, DSGVOResult
         
         assessment_dict = data.get("assessment", {})
-        # manuelle Rekonstruktion wie oben, um fehlende Felder abzufangen
+        nutzer_interaktion = assessment_dict.get("ai_nutzer_interaktion", assessment_dict.get("ai_buerger_interaktion", False))
+        
         assessment = AssessmentState(
             projektname=assessment_dict.get("projektname", ""),
             fachbereich=assessment_dict.get("fachbereich", ""),
@@ -350,6 +279,9 @@ def _load_and_download_pdf(filepath: str) -> None:
             ai_exploits_vulnerability=assessment_dict.get("ai_exploits_vulnerability", False),
             ai_social_scoring=assessment_dict.get("ai_social_scoring", False),
             ai_biometric_identification=assessment_dict.get("ai_biometric_identification", False),
+            ai_sicherheitskomponente=assessment_dict.get("ai_sicherheitskomponente", False),
+            ai_konformitaetsbewertung=assessment_dict.get("ai_konformitaetsbewertung", False),
+            ai_eu_datenbank_gelistet=assessment_dict.get("ai_eu_datenbank_gelistet", False),
             ai_area_biometry=assessment_dict.get("ai_area_biometry", False),
             ai_area_critical=assessment_dict.get("ai_area_critical", False),
             ai_area_education=assessment_dict.get("ai_area_education", False),
@@ -364,14 +296,11 @@ def _load_and_download_pdf(filepath: str) -> None:
             ai_personal=assessment_dict.get("ai_personal", False),
             ai_rechtswirkung=assessment_dict.get("ai_rechtswirkung", False),
             ai_biometrie=assessment_dict.get("ai_biometrie", False),
-            ai_buerger_interaktion=assessment_dict.get("ai_buerger_interaktion", False),
-            dsgvo_personenbezogen=assessment_dict.get("dsgvo_personenbezogen", False),
-            dsgvo_sensitive=assessment_dict.get("dsgvo_sensitive", False),
-            dsgvo_profiling=assessment_dict.get("dsgvo_profiling", False),
-            dsgvo_auto_entscheidung=assessment_dict.get("dsgvo_auto_entscheidung", False),
-            dsgvo_drittland=assessment_dict.get("dsgvo_drittland", False),
-            dsgvo_datenmenge=assessment_dict.get("dsgvo_datenmenge", "gering"),
-            dsgvo_toms=assessment_dict.get("dsgvo_toms", "ja"),
+            ai_nutzer_interaktion=nutzer_interaktion,
+            ai_emotionserkennung_kategorisierung=assessment_dict.get("ai_emotionserkennung_kategorisierung", False),
+            ai_deepfake=assessment_dict.get("ai_deepfake", False),
+            ai_texte_oeffentliches_interesse=assessment_dict.get("ai_texte_oeffentliches_interesse", False),
+            ai_menschliche_redaktionshoheit=assessment_dict.get("ai_menschliche_redaktionshoheit", False),
         )
         
         ai_act_data = data.get("ai_act_result", {})
@@ -382,17 +311,7 @@ def _load_and_download_pdf(filepath: str) -> None:
             transparency_requirements=ai_act_data.get("transparency_requirements", []),
         )
         
-        dsgvo_data = data.get("dsgvo_result", {})
-        dsgvo_result = DSGVOResult(
-            risk_level=dsgvo_data.get("risk_level", "Niedrig"),
-            requires_dsfa=dsgvo_data.get("requires_dsfa", dsgvo_data.get("requires_dpia", False)),
-            findings=dsgvo_data.get("findings", []),
-        )
-        
-        # Generiere PDF
-        pdf_data = helpers.generate_pdf_report(assessment, ai_act_result, dsgvo_result)
-        
-        # Downloade
+        pdf_data = helpers.generate_pdf_report(assessment, ai_act_result, DSGVOResult())
         filename = f"KI-Assessment_{assessment.projektname.replace(' ', '_')}.pdf"
         st.download_button(
             label="📥 PDF runterladen",
@@ -401,8 +320,5 @@ def _load_and_download_pdf(filepath: str) -> None:
             mime="application/pdf",
             key="btn_pdf_download_historical"
         )
-    
-    except ImportError:
-        st.error("fpdf2 nicht installiert. Bitte installieren: `pip install fpdf2`")
     except Exception as e:
         st.error(f"Fehler beim PDF-Export: {e}")

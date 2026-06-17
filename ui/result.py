@@ -3,7 +3,6 @@ Result - Anzeige der Bewertungsergebnisse.
 
 Diese Seite präsentiert die Ergebnisse des KI-Compliance-Assessments:
 - EU AI Act Klassifizierung
-- DSGVO Risikoanalyse
 - Konkrete Anforderungen und Handlungsempfehlungen
 - Speichern & PDF-Export
 """
@@ -32,30 +31,23 @@ def show(navigate):
     # Hole Daten aus Session State
     assessment = st.session_state.assessment
     ai_act_result = st.session_state.ai_act_result
-    dsgvo_result = st.session_state.dsgvo_result
     
     # Header
     st.title("📊 Bewertungsergebnisse")
     st.markdown("---")
     
     # Kurzzusammenfassung oben
-    _show_executive_summary(assessment, ai_act_result, dsgvo_result)
+    _show_executive_summary(assessment, ai_act_result)
     
     st.markdown("---")
     
     # Detaillierte Ergebnisse
-    col_ai, col_dsgvo = st.columns(2)
-    
-    with col_ai:
-        _show_ai_act_results(ai_act_result)
-    
-    with col_dsgvo:
-        _show_dsgvo_results(dsgvo_result)
+    _show_ai_act_results(ai_act_result)
     
     st.markdown("---")
     
     # Handlungsempfehlungen
-    _show_recommendations(assessment, ai_act_result, dsgvo_result)
+    _show_recommendations(assessment, ai_act_result)
     
     st.markdown("---")
     
@@ -67,11 +59,11 @@ def show(navigate):
 # EXECUTIVE SUMMARY
 # ============================================================================
 
-def _show_executive_summary(assessment, ai_act_result, dsgvo_result) -> None:
+def _show_executive_summary(assessment, ai_act_result) -> None:
     """Zeigt eine kurze Executive Summary."""
     st.subheader("📋 Zusammenfassung")
     
-    col1, col2, col3, col4 = st.columns(4)
+    col1, col2 = st.columns(2)
     
     with col1:
         st.metric(
@@ -90,23 +82,6 @@ def _show_executive_summary(assessment, ai_act_result, dsgvo_result) -> None:
             st.info(f"**AI Act:** {classification}")
         else:
             st.success(f"**AI Act:** {classification}")
-    
-    with col3:
-        # Farbe basierend auf DSGVO Risk Level
-        risk_level = dsgvo_result.risk_level
-        if risk_level == "Hoch":
-            st.error(f"**DSGVO Risk:** {risk_level}")
-        elif risk_level == "Mittel":
-            st.warning(f"**DSGVO Risk:** {risk_level}")
-        else:
-            st.success(f"**DSGVO Risk:** {risk_level}")
-    
-    with col4:
-        dsfa_text = "JA - erforderlich" if dsgvo_result.requires_dsfa else "NEIN"
-        if dsgvo_result.requires_dsfa:
-            st.warning(f"**DSFA:** {dsfa_text}")
-        else:
-            st.success(f"**DSFA:** {dsfa_text}")
 
 
 # ============================================================================
@@ -143,47 +118,10 @@ def _show_ai_act_results(ai_act_result) -> None:
 
 
 # ============================================================================
-# DSGVO ERGEBNISSE
-# ============================================================================
-
-def _show_dsgvo_results(dsgvo_result) -> None:
-    """Zeigt die DSGVO Risikoanalyse Ergebnisse."""
-    st.subheader("🔒 DSGVO - Risikoanalyse")
-    
-    # Risk Level
-    risk_level = dsgvo_result.risk_level
-    
-    if risk_level == "Hoch":
-        st.error(f"### Risikolevel: {risk_level}", icon="🔴")
-    elif risk_level == "Mittel":
-        st.warning(f"### Risikolevel: {risk_level}", icon="🟡")
-    else:
-        st.success(f"### Risikolevel: {risk_level}", icon="🟢")
-    
-    # DSFA-Erfordernis
-    if dsgvo_result.requires_dsfa:
-        st.warning(
-            "**Datenschutz-Folgenabschätzung (DSFA) erforderlich** gemäß Art. 35 DSGVO",
-            icon="⚠️"
-        )
-    else:
-        st.info(
-            "Datenschutz-Folgenabschätzung wird nicht explizit erforderlich, "
-            "kann aber trotzdem sinnvoll sein"
-        )
-    
-    # Findings
-    if dsgvo_result.findings:
-        st.markdown(f"**Erkenntnisse ({len(dsgvo_result.findings)}):**")
-        for finding in dsgvo_result.findings:
-            st.write(f"• {finding}")
-
-
-# ============================================================================
 # HANDLUNGSEMPFEHLUNGEN
 # ============================================================================
 
-def _show_recommendations(assessment, ai_act_result, dsgvo_result) -> None:
+def _show_recommendations(assessment, ai_act_result) -> None:
     """Zeigt konkrete Handlungsempfehlungen basierend auf den Ergebnissen."""
     st.subheader("🎯 Handlungsempfehlungen")
     
@@ -212,29 +150,6 @@ def _show_recommendations(assessment, ai_act_result, dsgvo_result) -> None:
                     ("⚠️ WICHTIG", "Maßnahme: EU AI Act", req.replace("[WICHTIG]", "").strip())
                 )
     
-    # === DSGVO EMPFEHLUNGEN ===
-    if dsgvo_result.risk_level == "Hoch":
-        recommendations.append(
-            ("🔴 HOCH-RISIKO", "Datenschutz", 
-            "Durchführung einer Datenschutz-Folgenabschätzung (DSFA) dringend erforderlich")
-        )
-    
-    if dsgvo_result.requires_dsfa:
-        recommendations.append(
-            ("⚠️ DSFA", "Datenschutz",
-            "Gemäß Art. 35 DSGVO eine Datenschutz-Folgenabschätzung durchführen und dokumentieren")
-        )
-    
-    for finding in dsgvo_result.findings:
-        if "[ERFORDERLICH]" in finding:
-            recommendations.append(
-                ("⚠️ ERFORDERLICH", "Maßnahme: DSGVO", finding.replace("[ERFORDERLICH]", "").strip())
-            )
-        elif "[WARNUNG]" in finding:
-            recommendations.append(
-                ("⚠️ WARNUNG", "Maßnahme: DSGVO", finding.replace("[WARNUNG]", "").strip())
-            )
-    
     # Anzeigen
     if recommendations:
         for priority, category, text in recommendations:
@@ -253,7 +168,6 @@ def _show_result_navigation(navigate) -> None:
     
     assessment = st.session_state.assessment
     ai_act_result = st.session_state.ai_act_result
-    dsgvo_result = st.session_state.dsgvo_result
     
     # === SPEICHERN & EXPORT ===
     st.subheader("💾 Speichern & Exportieren")
@@ -263,7 +177,7 @@ def _show_result_navigation(navigate) -> None:
     with col_save:
         if st.button("💾 Assessment speichern", use_container_width=True, key="btn_save_assessment"):
             try:
-                filepath = helpers.save_assessment(assessment, ai_act_result, dsgvo_result)
+                filepath = helpers.save_assessment(assessment, ai_act_result)
                 st.success(f"✅ Assessment gespeichert!")
                 st.caption(f"Datei: {filepath}")
             except Exception as e:
@@ -271,7 +185,7 @@ def _show_result_navigation(navigate) -> None:
     
     with col_pdf:
         try:
-            pdf_data = helpers.generate_pdf_report(assessment, ai_act_result, dsgvo_result)
+            pdf_data = helpers.generate_pdf_report(assessment, ai_act_result)
             filename = f"KI-Assessment_{assessment.projektname.replace(' ', '_')}.pdf"
             
             st.download_button(

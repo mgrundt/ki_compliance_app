@@ -21,6 +21,14 @@ from utils import helpers
 # Initialisiere Session State (wird nur einmal ausgeführt)
 helpers.initialize_session_state()
 
+
+# === HEADER ===
+st.set_page_config(
+    page_title="KI-System Klassifizierung",
+    page_icon="⚖️",
+    layout="wide"
+    )
+
 # ============================================================================
 # PAGE ROUTING
 # ============================================================================
