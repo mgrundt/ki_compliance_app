@@ -1,0 +1,21 @@
+# === Copilot-Konfigurationen ausschließen ===
+.copilot/
+.github/copilot-instructions.md
+
+# === Lokale Daten & Historie ausschließen ===
+# Verhindert, dass interne Assessments und die DB auf GitHub landen
+assessments.db
+assessments/
+
+# === Python & Virtuelle Umgebungen ===
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.venv/
+venv/
+ENV/
+
+# === Betriebssystem-Dateien ===
+.DS_Store
+Thumbs.db
