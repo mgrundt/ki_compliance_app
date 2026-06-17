@@ -74,7 +74,6 @@ streamlit run app.py
 
 - Die Anwendung stellt keine rechtliche Beratung dar.
 - Die Klassifikation ist als interne Risiko- und Compliance-Einschätzung gedacht.
-- Für die Veröffentlichung nach GitHub sollte ggf. ein `requirements.txt` ergänzt werden.
 
 ## Weiterentwicklung
 
