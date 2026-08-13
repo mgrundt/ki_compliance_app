@@ -9,7 +9,7 @@ Diese Seite präsentiert die Ergebnisse des KI-Compliance-Assessments:
 
 import streamlit as st
 from datetime import datetime
-from utils import helpers
+from utils import helpers, legal_sources
 
 
 def show(navigate):
@@ -115,6 +115,9 @@ def _show_ai_act_results(ai_act_result) -> None:
             st.write(f"{i}. {req}")
     else:
         st.write("✅ Keine spezifischen Anforderungen")
+
+    st.markdown("---")
+    legal_sources.render_classification_sources(classification)
 
 
 # ============================================================================

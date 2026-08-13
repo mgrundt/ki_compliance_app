@@ -17,6 +17,28 @@ def classify(assessment: AssessmentState) -> AIActResult:
     requirements = []
     transparency_reqs = []
 
+    is_annex_3 = any([
+        assessment.ai_area_biometry,
+        assessment.ai_area_critical,
+        assessment.ai_area_education,
+        assessment.ai_area_employment,
+        assessment.ai_area_public_services,
+        assessment.ai_area_law_enforcement,
+        assessment.ai_area_migration,
+        assessment.ai_area_justice,
+    ])
+
+    product_path_high_risk = (
+        assessment.ai_sicherheitskomponente and assessment.ai_konformitaetsbewertung
+    )
+
+    is_high_risk_trigger = (
+        product_path_high_risk
+        or is_annex_3
+        or assessment.ai_eu_datenbank_gelistet
+        or assessment.ai_rechtswirkung
+    )
+
     # ============================================================================
     # SCOPE-GATEKEEPER: Art. 3 / Art. 2
     # ============================================================================
@@ -57,14 +79,15 @@ def classify(assessment: AssessmentState) -> AIActResult:
     # ============================================================================
     # 1. PRÜFUNG: UNZULÄSSIGE PRAKTIKEN (VERBOTENE SYSTEME)
     # ============================================================================
-    if (assessment.ai_subliminal_harmful or 
-        assessment.ai_exploits_vulnerability or 
-        assessment.ai_social_scoring or 
-        assessment.ai_biometric_identification):
-        
+    if (
+        assessment.ai_subliminal_harmful
+        or assessment.ai_exploits_vulnerability
+        or assessment.ai_social_scoring
+        or assessment.ai_biometric_identification
+    ):
         classification = "Verboten"
         risk_class = RiskClass.VERBOTEN
-        
+
         if assessment.ai_subliminal_harmful:
             reasoning_parts.append("Das System nutzt unzulässige unterschwellige, schadhafte Beeinflussung.")
         if assessment.ai_exploits_vulnerability:
@@ -73,48 +96,20 @@ def classify(assessment: AssessmentState) -> AIActResult:
             reasoning_parts.append("Das System führt ein unzulässiges Social Scoring von Personen durch.")
         if assessment.ai_biometric_identification:
             reasoning_parts.append("Das System nutzt biometrische Daten zur Identifizierung von Personen.")
-            
+
         requirements.append("❌ Das System darf NICHT eingesetzt werden (Verbotenes System nach Art. 5 EU AI Act).")
 
     # ============================================================================
     # 2. PRÜFUNG: HOCHRISIKO-SYSTEME
+    # Checkliste: (Q1 UND Q2) ODER Anhang III ODER EU-Datenbank-Eintrag
     # ============================================================================
-    elif (assessment.ai_sicherheitskomponente or 
-          assessment.ai_konformitaetsbewertung or 
-          assessment.ai_eu_datenbank_gelistet or
-          assessment.ai_area_biometry or 
-          assessment.ai_area_critical or 
-          assessment.ai_area_education or 
-          assessment.ai_area_employment or 
-          assessment.ai_area_public_services or 
-          assessment.ai_area_law_enforcement or 
-          assessment.ai_area_migration or 
-          assessment.ai_area_justice or 
-          assessment.ai_rechtswirkung):
-        
-        is_annex_3 = any([
-            assessment.ai_area_biometry,
-            assessment.ai_area_critical,
-            assessment.ai_area_education,
-            assessment.ai_area_employment,
-            assessment.ai_area_public_services,
-            assessment.ai_area_law_enforcement,
-            assessment.ai_area_migration,
-            assessment.ai_area_justice
-        ])
-        
-        is_high_risk_trigger = (
-            assessment.ai_sicherheitskomponente or 
-            assessment.ai_konformitaetsbewertung or 
-            assessment.ai_eu_datenbank_gelistet or 
-            is_annex_3 or 
-            assessment.ai_rechtswirkung
-        )
-
-        if (is_high_risk_trigger and 
-            assessment.ai_is_narrow_auxiliary_task and 
-            not assessment.ai_eu_datenbank_gelistet):
-
+    elif is_high_risk_trigger:
+        if (
+            is_annex_3
+            and assessment.ai_is_narrow_auxiliary_task
+            and not assessment.ai_eu_datenbank_gelistet
+            and not product_path_high_risk
+        ):
             classification = "Transparenzpflicht"
             risk_class = RiskClass.BEGRENZT
             reasoning_parts.append(
@@ -136,8 +131,10 @@ def classify(assessment: AssessmentState) -> AIActResult:
             classification = "Hochrisiko"
             risk_class = RiskClass.HOCHRISIKO
 
-            if assessment.ai_sicherheitskomponente or assessment.ai_konformitaetsbewertung:
-                reasoning_parts.append("Das System ist eine Sicherheitskomponente eines Produkts bzw. unterliegt einer Konformitätsbewertung (Art. 6 Abs. 1).")
+            if product_path_high_risk:
+                reasoning_parts.append(
+                    "Das System ist Sicherheitskomponente eines Produkts und unterliegt einer Konformitätsbewertung (Art. 6 Abs. 1)."
+                )
             if assessment.ai_eu_datenbank_gelistet:
                 reasoning_parts.append("Das KI-System ist bereits offiziell in der EU-Datenbank für Hochrisiko-Systeme gelistet.")
             if is_annex_3:
@@ -146,21 +143,20 @@ def classify(assessment: AssessmentState) -> AIActResult:
             requirements.append("🛑 Der Einsatz von als Hochrisikosystem klassifizierten KI-Systemen ist bei der Stadt Osnabrück nicht zulässig.")
             requirements.append("📋 Sollte eine Ausnahme geprüft werden, gelten umfassende Dokumentations-, Risikomanagement- und CE-Konformitätspflichten.")
 
-    # ============================================================================
-    # 3. PRÜFUNG: BEGRENZTES RISIKO (TRANSPARENZPFLICHTEN GEMÄß ART. 50 / LEITFADEN)
-    # ============================================================================
-    elif (assessment.ai_nutzer_interaktion or 
-          assessment.ai_emotionserkennung_kategorisierung or 
-          assessment.ai_deepfake or 
-          assessment.ai_texte_oeffentliches_interesse or
-          assessment.ai_gpai):
+    elif (
+        assessment.ai_nutzer_interaktion
+        or assessment.ai_emotionserkennung_kategorisierung
+        or assessment.ai_deepfake
+        or assessment.ai_texte_oeffentliches_interesse
+        or assessment.ai_gpai
+    ):
         
         classification = "Transparenzpflicht"
         risk_class = RiskClass.BEGRENZT
         reasoning_parts.append("Das System löst spezifische Transparenz- und Kennzeichnungspflichten aus (Art. 50 KI-VO).")
         
         # Hinweis auf die gesetzliche Frist aus der Handreichung
-        requirements.append("⏰ **Frist-Hinweis:** Die Transparenzverpflichtungen treten spätestens ab dem 2. August 2026 verbindlich in Kraft.")
+        requirements.append("ℹ️ **Hinweis:** Die Transparenzpflichten gelten seit dem 02.08.2026 verbindlich.")
 
         # Fall A: Interaktion (Chatbots)
         if assessment.ai_nutzer_interaktion:
@@ -207,6 +203,11 @@ def classify(assessment: AssessmentState) -> AIActResult:
                 requirement="Für Betreiber gelten die Basis-Transparenzregelungen bezüglich des zugrundeliegenden Modells.",
                 placement="System-Dokumentation"
             ))
+            if assessment.ai_gpai_flops and assessment.ai_gpai_flops >= 1e25:
+                requirements.append(
+                    "⚠️ Das GPAI-Modell überschreitet die Schwelle für systemisches Risiko (> 10^25 FLOPS). "
+                    "Es gelten erweiterte Pflichten für Anbieter; für Betreiber weiterhin Transparenzregelungen."
+                )
 
         requirements.append("🔔 Die Verantwortung für die Einhaltung der Barrierefreiheit und die korrekte Platzierung der Kennzeichnung liegt beim einsetzenden Fachbereich.")
         requirements.append("⚠️ **Sanktionsrisiko:** Verstöße gegen die Kennzeichnungspflichten können mit Geldbußen von bis zu 15 Mio. EUR oder 3 % des weltweiten Umsatzes geahndet werden.")

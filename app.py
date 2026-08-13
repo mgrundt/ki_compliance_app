@@ -12,7 +12,7 @@ Architektur:
 
 import streamlit as st
 from ui import dashboard, wizard, result
-from utils import helpers
+from utils import helpers, legal_sources
 
 # ============================================================================
 # SESSION STATE & INITIALIZATION
@@ -28,6 +28,8 @@ st.set_page_config(
     page_icon="⚖️",
     layout="wide"
     )
+
+legal_sources.render_sidebar()
 
 # ============================================================================
 # PAGE ROUTING

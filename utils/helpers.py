@@ -3,13 +3,63 @@ Hilfsfunktionen für das KI-Compliance-Assessment.
 Zuständig für Session-State-Initialisierung und SQLite-Datenbank-Persistenz.
 """
 
+import copy
 import json
+import re
 import sqlite3
 from datetime import datetime
 import os
 import streamlit as st
 
 DB_FILE = "assessments.db"
+
+# Emojis/Symbole, die im PDF als "?" landen würden (Helvetica = Latin-1)
+_EMOJI_PATTERN = re.compile(
+    "["
+    "\U0001F300-\U0001FAFF"  # Emojis & Symbole
+    "\U00002700-\U000027BF"  # Dingbats
+    "\U00002600-\U000026FF"  # Misc. Symbole (z. B. ⚠)
+    "\U0000FE0F"             # Variation Selector
+    "\U0000200D"             # Zero Width Joiner
+    "]+",
+    flags=re.UNICODE,
+)
+
+
+def clean_pdf_text(text) -> str:
+    """Bereitet Text für Helvetica/Latin-1-PDFs auf (Emojis entfernen, Quotes normalisieren)."""
+    if text is None or text == "":
+        return "-"
+    text = str(text)
+    replacements = {
+        "—": "-",
+        "–": "-",
+        "„": '"',
+        "“": '"',
+        "”": '"',
+        "‚": "'",
+        "‘": "'",
+        "’": "'",
+        "…": "...",
+        "⚠": "",
+        "ℹ": "",
+        "📌": "",
+        "❌": "",
+        "✅": "",
+        "🛑": "",
+        "📋": "",
+        "⏰": "",
+        "🔔": "",
+        "🛡": "",
+        "🧭": "",
+    }
+    for src, dst in replacements.items():
+        text = text.replace(src, dst)
+    text = _EMOJI_PATTERN.sub("", text)
+    text = text.replace("**", "")
+    text = text.encode("latin-1", "ignore").decode("latin-1")
+    text = re.sub(r"[ \t]{2,}", " ", text).strip()
+    return text or "-"
 
 def init_db() -> None:
     """Initialisiert die SQLite-Datenbank und erstellt die Tabelle, falls nicht existent."""
@@ -49,22 +99,24 @@ def save_assessment(assessment_state, ai_act_result, dsgvo_result=None) -> bool:
     try:
         timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         
-        # Tiefere Objekte für die granulare Speicherung vorbereiten
-        # (Nutzt __dict__, da es sich um Dataclasses handelt)
+        # Kopie verwenden, damit Session-State-Objekte nicht mutiert werden
+        # (direkte __dict__-Referenzen würden risk_class/transparency_requirements überschreiben)
         full_export_data = {
-            "assessment": assessment_state.__dict__,
-            "ai_act_result": ai_act_result.__dict__ if ai_act_result else {},
-            "dsgvo_result": dsgvo_result.__dict__ if dsgvo_result else {},
+            "assessment": copy.deepcopy(assessment_state.__dict__),
+            "ai_act_result": copy.deepcopy(ai_act_result.__dict__) if ai_act_result else {},
+            "dsgvo_result": copy.deepcopy(dsgvo_result.__dict__) if dsgvo_result else {},
             "timestamp": timestamp
         }
         
         # Enums und komplexe Objekte im JSON-String bereinigen
-        if ai_act_result and hasattr(ai_act_result, 'risk_class'):
-            full_export_data["ai_act_result"]["risk_class"] = ai_act_result.risk_class.value
+        if ai_act_result and hasattr(ai_act_result, 'risk_class') and ai_act_result.risk_class is not None:
+            risk = ai_act_result.risk_class
+            full_export_data["ai_act_result"]["risk_class"] = risk.value if hasattr(risk, "value") else risk
             
         if ai_act_result and ai_act_result.transparency_requirements:
             full_export_data["ai_act_result"]["transparency_requirements"] = [
-                req.__dict__ for req in ai_act_result.transparency_requirements
+                copy.deepcopy(req.__dict__) if hasattr(req, "__dict__") else req
+                for req in ai_act_result.transparency_requirements
             ]
 
         conn = sqlite3.connect(DB_FILE)
@@ -182,12 +234,7 @@ def generate_pdf_report(assessment, ai_act_result, dsgvo_result=None) -> bytes:
     from fpdf import FPDF
     from datetime import datetime
     
-    # Hilfsfunktion zur Bereinigung von inkompatiblen Unicode-Zeichen
-    def clean_txt(text: str) -> str:
-        if not text:
-            return "-"
-        text = text.replace("—", "-").replace("–", "-")
-        return text.encode('latin1', 'replace').decode('latin1')
+    clean_txt = clean_pdf_text
     
     # Hilfsfunktion für die Formatierung von Booleans im Protokoll
     def fmt_bool(val: bool) -> str:
@@ -197,7 +244,7 @@ def generate_pdf_report(assessment, ai_act_result, dsgvo_result=None) -> bytes:
         def header(self):
             self.set_font("Helvetica", "B", 10)
             self.set_text_color(100, 100, 100)
-            self.cell(0, 10, clean_txt("Stadt Osnabrück - KI-Compliance-Assessment (EU AI Act)"), ln=1, align="R")
+            self.cell(0, 10, clean_txt("Stadt Osnabrück - KI-Risikoeinschätzung (EU KI-VO)"), ln=1, align="R")
             self.line(10, 18, 200, 18)
             self.ln(5)
             
@@ -213,7 +260,7 @@ def generate_pdf_report(assessment, ai_act_result, dsgvo_result=None) -> bytes:
     # --- TITEL ---
     pdf.set_font("Helvetica", "B", 18)
     pdf.set_text_color(0, 51, 102) # Dunkelblau
-    pdf.cell(0, 12, clean_txt(f"Compliance-Bericht: {assessment.projektname}"), ln=1)
+    pdf.cell(0, 12, clean_txt(f"KI-Risikoeinschätzung: {assessment.projektname}"), ln=1)
     
     pdf.set_font("Helvetica", "", 10)
     pdf.set_text_color(50, 50, 50)
@@ -242,7 +289,8 @@ def generate_pdf_report(assessment, ai_act_result, dsgvo_result=None) -> bytes:
 
     risk_label = None
     if hasattr(ai_act_result, "risk_class") and ai_act_result.risk_class is not None:
-        risk_label = ai_act_result.risk_class.value
+        risk = ai_act_result.risk_class
+        risk_label = risk.value if hasattr(risk, "value") else str(risk)
     elif hasattr(ai_act_result, "classification"):
         risk_label = ai_act_result.classification
 
@@ -359,10 +407,10 @@ def generate_pdf_report(assessment, ai_act_result, dsgvo_result=None) -> bytes:
     pdf.set_font("Helvetica", "", 10)
     
     verbotene_fragen = [
-        ("Direkte oder unterschwellige Beeinflussung in schadhafter Weise?", assessment.ai_subliminal_harmful),
-        ("Ausnutzung von Schwachstellen (Alter, Behinderung) in schadhafter Weise?", assessment.ai_exploits_vulnerability),
-        ("Bewertung der Vertrauenswürdigkeit (Social Scoring)?", assessment.ai_social_scoring),
-        ("Biometrische Daten zur Fernidentifizierung von Personen?", assessment.ai_biometric_identification)
+        ("Beeinflusst das System direkt oder unterschwellig beteiligte Personen in schadhafter Weise?", assessment.ai_subliminal_harmful),
+        ("Adressiert das System Alter oder Behinderung in schadhafter Weise?", assessment.ai_exploits_vulnerability),
+        ("Bewertet das System die Vertrauenswürdigkeit einer Person (Social Scoring)?", assessment.ai_social_scoring),
+        ("Verwendet das System biometrische Daten zur Identifizierung von Personen?", assessment.ai_biometric_identification),
     ]
     for frage, status in verbotene_fragen:
         pdf.cell(160, 6, clean_txt(frage), ln=0)
@@ -377,17 +425,17 @@ def generate_pdf_report(assessment, ai_act_result, dsgvo_result=None) -> bytes:
     pdf.set_font("Helvetica", "", 10)
     
     hochrisiko_fragen = [
-        ("Sicherheitskomponente für ein harmonisiertes Produkt?", assessment.ai_sicherheitskomponente),
-        ("Muss das System einer externen Konformitätsbewertung unterzogen werden?", assessment.ai_konformitaetsbewertung),
-        ("Bereits gelistet in der offiziellen EU-Hochrisiko-Datenbank?", assessment.ai_eu_datenbank_gelistet),
-        ("Anhang III: Biometrische Identifizierung?", assessment.ai_area_biometry),
-        ("Anhang III: Verwaltung/Betrieb kritischer Infrastrukturen?", assessment.ai_area_critical),
-        ("Anhang III: Allgemeine und berufliche Bildung?", assessment.ai_area_education),
-        ("Anhang III: Beschäftigung, Personalmanagement und HR?", assessment.ai_area_employment),
-        ("Anhang III: Zugang zu grundlegenden privaten/öffentlichen Diensten?", assessment.ai_area_public_services),
-        ("Anhang III: Bereich Strafverfolgung?", assessment.ai_area_law_enforcement),
-        ("Anhang III: Bereich Migration, Asyl und Grenzkontrolle?", assessment.ai_area_migration),
-        ("Anhang III: Rechtspflege und demokratische Prozesse?", assessment.ai_area_justice)
+        ("Sicherheitskomponente nach EU-Harmonisierungsrecht?", assessment.ai_sicherheitskomponente),
+        ("Konformitätsbewertung durch Dritte erforderlich?", assessment.ai_konformitaetsbewertung),
+        ("Anhang III a: Biometrische Identifizierung?", assessment.ai_area_biometry),
+        ("Anhang III b: Kritische Infrastrukturen?", assessment.ai_area_critical),
+        ("Anhang III c: Bildung?", assessment.ai_area_education),
+        ("Anhang III d: Beschäftigung/Personalmanagement?", assessment.ai_area_employment),
+        ("Anhang III e: Grundlegende private/öffentliche Dienste?", assessment.ai_area_public_services),
+        ("Anhang III f: Strafverfolgung?", assessment.ai_area_law_enforcement),
+        ("Anhang III g: Migration, Asyl, Grenzkontrolle?", assessment.ai_area_migration),
+        ("Anhang III h: Rechtspflege/demokratische Prozesse?", assessment.ai_area_justice),
+        ("In EU-Datenbank für Hochrisiko-KI-Systeme gelistet?", assessment.ai_eu_datenbank_gelistet),
     ]
     for frage, status in hochrisiko_fragen:
         pdf.cell(160, 6, clean_txt(frage), ln=0)
@@ -402,17 +450,65 @@ def generate_pdf_report(assessment, ai_act_result, dsgvo_result=None) -> bytes:
     pdf.set_font("Helvetica", "", 10)
     
     transparenz_fragen = [
-        ("Direkte Interaktion mit natürlichen Personen (z.B. Chatbots)?", assessment.ai_nutzer_interaktion),
-        ("Einsatz zur Emotionserkennung oder biometrischen Kategorisierung?", assessment.ai_emotionserkennung_kategorisierung),
-        ("Erzeugung oder Manipulation von synthetischen Medien (Deepfakes)?", assessment.ai_deepfake),
-        ("Generierung von Texten zu Angelegenheiten von öffentlichem Interesse?", assessment.ai_texte_oeffentliches_interesse),
-        ("Ausnahme aktiv: Umfassende menschliche Redaktionshoheit vorhanden?", assessment.ai_menschliche_redaktionshoheit)
+        ("Interaktion mit natürlichen Personen?", assessment.ai_nutzer_interaktion),
+        ("Emotionserkennung oder biometrische Kategorisierung?", assessment.ai_emotionserkennung_kategorisierung),
+        ("Deepfake-Inhalte (Personen/Orte/Gegenstände verwechselbar)?", assessment.ai_deepfake),
+        ("Texte von öffentlichem Interesse (Zusatzfrage)?", assessment.ai_texte_oeffentliches_interesse),
+        ("Menschliche Redaktionshoheit (Ausnahme)?", assessment.ai_menschliche_redaktionshoheit),
     ]
     for frage, status in transparenz_fragen:
         pdf.cell(160, 6, clean_txt(frage), ln=0)
         pdf.set_font("Helvetica", "B", 10)
         pdf.cell(30, 6, fmt_bool(status), ln=1, align="R")
         pdf.set_font("Helvetica", "", 10)
+    pdf.ln(2)
+
+    # Gruppe 5: GPAI
+    pdf.set_font("Helvetica", "B", 11)
+    pdf.cell(0, 6, " Modelle für allgemeine Zwecke (GPAI)", ln=1, fill=True)
+    pdf.set_font("Helvetica", "", 10)
+    pdf.cell(160, 6, clean_txt("GPAI-Modell im Einsatz?"), ln=0)
+    pdf.set_font("Helvetica", "B", 10)
+    pdf.cell(30, 6, fmt_bool(assessment.ai_gpai), ln=1, align="R")
+    pdf.set_font("Helvetica", "", 10)
+    if assessment.ai_gpai and assessment.ai_gpai_flops:
+        pdf.cell(160, 6, clean_txt(f"Trainingskapazität (FLOPS): {assessment.ai_gpai_flops:.0e}"), ln=1)
+        pdf.cell(160, 6, clean_txt("Systemisches Risiko (> 10^25 FLOPS)?"), ln=0)
+        pdf.set_font("Helvetica", "B", 10)
+        pdf.cell(30, 6, fmt_bool(assessment.ai_gpai_flops >= 1e25), ln=1, align="R")
+        pdf.set_font("Helvetica", "", 10)
+
+    # --- RECHTSQUELLEN ---
+    from utils import legal_sources
+
+    pdf.ln(4)
+    pdf.set_font("Helvetica", "B", 14)
+    pdf.cell(0, 10, "6. Rechtsquellen (EU KI-VO)", ln=1)
+    pdf.set_font("Helvetica", "", 9)
+    pdf.multi_cell(
+        0,
+        5,
+        clean_txt(
+            "Offizieller Text der Verordnung (EU) 2024/1689 im AI Act Explorer der Europaeischen Kommission."
+        ),
+    )
+    pdf.ln(2)
+
+    pdf_sources = [
+        ("EU KI-VO Explorer", legal_sources.EXPLORER_URL),
+        ("Art. 2 - Anwendungsbereich", legal_sources.article_url(2)),
+        ("Art. 3 - Begriffsbestimmungen", legal_sources.article_url(3)),
+        ("Art. 5 - Verbotene Praktiken", legal_sources.article_url(5)),
+        ("Art. 6 - Hochrisiko-Einstufung", legal_sources.article_url(6)),
+        ("Anhang III - Hochrisiko-Bereiche", legal_sources.annex_url(3)),
+        ("Art. 50 - Transparenzpflichten", legal_sources.article_url(50)),
+        ("Art. 51 - GPAI systemisches Risiko", legal_sources.article_url(51)),
+        ("Art. 71 - EU-Datenbank", legal_sources.article_url(71)),
+    ]
+    for label, url in pdf_sources:
+        pdf.set_text_color(0, 51, 153)
+        pdf.cell(0, 5, clean_txt(label), ln=1, link=url)
+    pdf.set_text_color(0, 0, 0)
 
     # --- SICHERER BINÄR-EXPORT ---
     try:

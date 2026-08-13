@@ -4,7 +4,7 @@ Dashboard - Einstiegsseite der KI-Compliance-App.
 
 import streamlit as st
 from logic.models import AssessmentState, ComplianceAssessment
-from utils import helpers
+from utils import helpers, legal_sources
 import pandas as pd
 
 
@@ -66,8 +66,8 @@ def show(navigate):
     # ============================================================================
     col1, col2 = st.columns([2, 1])
     with col1:
-        st.markdown("""
-        ### Klassifizierung von KI-Systemen nach EU AI Act
+        st.markdown(f"""
+        ### Klassifizierung von KI-Systemen nach [EU AI Act]({legal_sources.EXPLORER_URL})
         
         - **EU AI Act**: Klassifizierung nach Risikoniveau und erforderlichen Maßnahmen
         
