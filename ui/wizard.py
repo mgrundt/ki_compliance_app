@@ -95,6 +95,8 @@ def _ensure_assessment_fields() -> None:
         "ai_menschliche_redaktionshoheit": False,       # Neu aus Leitfaden
         "ai_gpai": False,
         "ai_gpai_flops": 0.0,
+        "abschliessende_beurteilung": "",
+        "abschliessende_massnahmen": "",
     }
     assessment = st.session_state.assessment
     for field, default in default_values.items():
@@ -427,20 +429,14 @@ def _step_begrenztes_risiko(navigate) -> None:
 
 def _perform_assessment(navigate) -> None:
     from logic.ai_act import classify
-    from utils.helpers import save_assessment
-    
+
     assessment = st.session_state.assessment
-    
-    # AI Act Klassifizierung (die schreiben wir gleich als nächstes um)
+
     ai_act_result = classify(assessment)
     st.session_state.ai_act_result = ai_act_result
     st.session_state.assessment_completed = True
-    
-    # Sofortiges Speichern in der neuen SQLite-Datenbank
-    save_assessment(assessment, ai_act_result)
-    
-    st.success("✅ Bewertung abgeschlossen und in der SQLite DB gespeichert!")
-    st.balloons()
+
+    st.success("✅ Automatische Bewertung abgeschlossen. Bitte ergänzen Sie die abschließende Beurteilung.")
     navigate("result")
 
 

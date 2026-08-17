@@ -4,6 +4,7 @@ Datenmodelle für KI-Compliance-Assessment.
 Diese Module definieren die Struktur aller Eingaben und Ergebnisse.
 """
 
+import dataclasses
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
@@ -119,6 +120,26 @@ class AssessmentState:
     
     ai_menschliche_redaktionshoheit: bool = False
     """Werden die generierten Texte umfassend von einem Menschen überarbeitet, redaktionell kontrolliert und die redaktionelle Verantwortung übernommen?"""
+
+    # === ABSCHLIESSENDE BEURTEILUNG (MANUELL, ERGEBNISSEITE) ===
+    abschliessende_beurteilung: str = ""
+    """Fachliche Gesamtbeurteilung mit Begründung auf Basis der automatischen Klassifizierung."""
+
+    abschliessende_massnahmen: str = ""
+    """Konkret geplante oder erforderliche Maßnahmen aus Sicht des Fachbereichs."""
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "AssessmentState":
+        """Erstellt einen AssessmentState aus gespeicherten JSON-Daten."""
+        data = dict(data)
+        if "ai_nutzer_interaktion" not in data and "ai_buerger_interaktion" in data:
+            data["ai_nutzer_interaktion"] = data["ai_buerger_interaktion"]
+        defaults = cls()
+        kwargs = {
+            field.name: data.get(field.name, getattr(defaults, field.name))
+            for field in dataclasses.fields(cls)
+        }
+        return cls(**kwargs)
 
 @dataclass
 class AIActResult:

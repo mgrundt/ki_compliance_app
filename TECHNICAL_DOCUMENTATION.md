@@ -1,6 +1,6 @@
 # KI Compliance Assessment - Technische Dokumentation
 
-**Stand:** 13.08.2026  
+**Stand:** 17.08.2026  
 **Status:** Alpha (produktive Nutzung intern, keine Rechtsberatung)
 
 ## 1. Projektübersicht
@@ -13,8 +13,10 @@ Ziel ist eine produktfähige, erweiterbare Architektur mit klarer Trennung zwisc
 
 - Wizard-basierte Erfassung und Einstufung nach städtischer Checkliste (Softwarefreigabeverfahren KI-Teil)
 - Deterministische Klassifizierung: Verboten / Hochrisiko / Transparenzpflicht / geringes Risiko
+- Abschließende fachliche Beurteilung (Pflichtfelder) vor Speichern und PDF-Export
 - Persistenz in SQLite
-- PDF-Bericht mit Antwortenprotokoll und klickbaren Rechtsquellen
+- PDF-Bericht mit Antwortenprotokoll, abschließender Beurteilung und klickbaren Rechtsquellen
+- Dunkelblaue Corporate-Farben (UI-Theme und PDF, `#003366`)
 - Verlinkung zum offiziellen [EU KI-VO Explorer](https://ai-act-service-desk.ec.europa.eu/de/ai-act-explorer)
 
 ## 2. Projektstruktur
@@ -25,10 +27,11 @@ ki_compliance_app/
 ├── app.py
 ├── requirements.txt
 ├── README.md
+├── TECHNICAL_DOCUMENTATION.md
 ├── assessments.db          # lokal, wird zur Laufzeit angelegt
 │
-├── .copilot/
-│   └── TECHNICAL_DOCUMENTATION.md
+├── .streamlit/
+│   └── config.toml         # Theme (primaryColor #003366)
 │
 ├── logic/
 │   ├── ai_act.py           # Klassifizierungslogik
@@ -86,17 +89,23 @@ ki_compliance_app/
 
 Je Schritt: Caption mit Rechtsquellen-Links (`legal_sources.render_wizard_step_sources`).
 
-Nach Abschluss: `classify()` → Speichern → Navigation zur Ergebnisseite.
+Je Schritt: Caption mit Rechtsquellen-Links (`legal_sources.render_wizard_step_sources`).
+
+Nach Abschluss: `classify()` → Navigation zur Ergebnisseite (kein automatisches Speichern mehr).
 
 ### 4.4 `ui/result.py`
 
-- Klassifizierung, Begründung, Anforderungen, Handlungsempfehlungen
+- Klassifizierung in dunkelblauen Bannern (statt Rot/Orange)
+- Begründung, Anforderungen, Handlungsempfehlungen
+- **Abschließende Beurteilung** (Pflicht): Begründung + geplante Maßnahmen
+- Speichern & PDF erst nach vollständiger Beurteilung (Buttons deaktiviert + serverseitige Validierung)
 - Rechtsquellen zur jeweiligen Einstufung
-- Speichern & PDF-Download
 
 ### 4.5 `logic/models.py`
 
 - `AssessmentState`, `AIActResult`, `DSGVOResult`, `ComplianceAssessment`
+- `AssessmentState.from_dict()` zum Laden aus SQLite-JSON
+- Pflichtfelder Ergebnisseite: `abschliessende_beurteilung`, `abschliessende_massnahmen`
 - `RiskClass`: Geringes Risiko | Begrenztes Risiko | Hochrisiko | Verboten
 - `TransparencyRequirement`: category, requirement, placement, wording_suggestion
 
@@ -120,10 +129,11 @@ GPAI mit Trainingskapazität ≥ 10^25 FLOPS: zusätzlicher Hinweis auf systemis
 ### 4.7 `utils/helpers.py`
 
 - SQLite-CRUD für Assessments
+- `get_final_assessment_status()` / `validate_final_assessment()`: Pflichtprüfung vor Speichern/PDF
 - `save_assessment()`: Deep-Copy, damit Session-Enums/Objekte nicht überschrieben werden
 - `generate_pdf_report()`:
-  - Einstufung, Details, Maßnahmen, Transparenzvorgaben
-  - Protokoll der Wizard-Antworten inkl. GPAI
+  - Einstufung (Blautöne), Details, Maßnahmen, abschließende Beurteilung
+  - Transparenzvorgaben, Protokoll der Wizard-Antworten inkl. GPAI
   - Abschnitt Rechtsquellen (klickbare Links)
   - Textbereinigung: Emojis entfernen, typografische Anführungszeichen normalisieren (`clean_pdf_text`)
 
@@ -148,6 +158,7 @@ Verwendung: Sidebar, Wizard-Captions, Ergebnisseite, PDF.
 - Hochrisiko: `ai_sicherheitskomponente`, `ai_konformitaetsbewertung`, `ai_eu_datenbank_gelistet`, `ai_area_*`, `ai_is_narrow_auxiliary_task`
 - Transparenz: `ai_nutzer_interaktion`, `ai_emotionserkennung_kategorisierung`, `ai_deepfake`, `ai_texte_oeffentliches_interesse`, `ai_menschliche_redaktionshoheit`
 - GPAI: `ai_gpai`, `ai_gpai_flops`
+- Abschließende Beurteilung: `abschliessende_beurteilung`, `abschliessende_massnahmen` (Pflicht vor Speichern/PDF)
 
 ### 5.2 Session State
 
@@ -165,10 +176,11 @@ Inhalt:
 
 1. Einstufung nach EU AI Act  
 2. Projektdetails  
-3. Maßnahmen / Handlungspflichten  
-4. Kennzeichnungsvorgaben (Art. 50), falls vorhanden  
-5. Protokoll der Wizard-Eingaben (inkl. GPAI)  
-6. Rechtsquellen (klickbare Explorer-Links)  
+3. Maßnahmen / Handlungspflichten (automatisch)  
+4. Abschließende Beurteilung (Fachbereich, Pflicht)  
+5. Kennzeichnungsvorgaben (Art. 50), falls vorhanden  
+6. Protokoll der Wizard-Eingaben (inkl. GPAI)  
+7. Rechtsquellen (klickbare Explorer-Links)  
 
 Abhängigkeit: **fpdf2** (nicht das veraltete Paket `fpdf`).
 
@@ -189,18 +201,19 @@ pip install -r requirements.txt
 
 ```bash
 cd "c:\Users\grundt\OneDrive - Stadt Osnabrück\Pers\Python\ki_compliance_app"
-streamlit run app.py
+python -m streamlit run app.py --server.port 8502
 ```
 
-Hinweis: Port 8501 kann durch andere Streamlit-Apps belegt sein; ggf. `--server.port 8502` nutzen.
+Hinweis: Port 8501 kann durch andere Streamlit-Apps belegt sein; ggf. `--server.port 8502` nutzen. Falls `streamlit` nicht im PATH liegt: `python -m streamlit` verwenden.
 
 ### 8.3 Nutzung
 
 1. Dashboard öffnen  
 2. Neues Assessment starten  
 3. Wizard-Schritte ausfüllen  
-4. Bewertung durchführen  
-5. Ergebnisse prüfen, speichern, PDF exportieren  
+4. Bewertung durchführen (automatische Klassifizierung)  
+5. Ergebnisse prüfen, **abschließende Beurteilung** ergänzen (Pflicht)  
+6. Speichern und PDF exportieren  
 
 ## 9. Abgleich mit Checkliste (Softwarefreigabeverfahren KI-Teil)
 
@@ -219,7 +232,7 @@ Zusätzlich (nicht in der PDF-Checkliste, bewusst behalten): Scope-Gatekeeper, B
 
 - `logic/dsgvo.py`: DSGVO-Risikoanalyse
 - Automatisierte Tests für `classify()` und Persistenz
-- Striktere Validierung der Wizard-Eingaben
+- Striktere Validierung der Wizard-Eingaben (abschließende Beurteilung ist bereits Pflicht)
 - Mehrsprachigkeit
 
 ## 11. Hinweise
@@ -229,7 +242,17 @@ Zusätzlich (nicht in der PDF-Checkliste, bewusst behalten): Scope-Gatekeeper, B
 - EU-Datenbank (Art. 71): derzeit noch im Aufbau – Tooltip im Wizard
 - Transparenzpflichten: verbindlich seit 02.08.2026
 
-## 12. Changelog (Session 13.08.2026)
+## 12. Changelog
+
+### 17.08.2026
+
+- UI-Theme und PDF-Farben: Rot → Dunkelblau (`#003366`)
+- Abschließende Beurteilung auf der Ergebnisseite (Begründung + Maßnahmen, Pflicht vor Speichern/PDF)
+- Wizard speichert nicht mehr automatisch nach Klassifizierung
+- `AssessmentState.from_dict()` für vereinfachtes Laden aus der Datenbank
+- PDF-Abschnitt 4: Abschließende Beurteilung (Fachbereich)
+
+### 13.08.2026
 
 - PDF-Export: Emoji-/Unicode-Bereinigung; Session-Mutation beim Speichern behoben
 - Abhängigkeit: `fpdf` → `fpdf2`

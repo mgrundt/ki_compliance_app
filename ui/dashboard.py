@@ -197,43 +197,8 @@ def _load_assessment_and_show(filepath: str, navigate, edit_mode: bool = False) 
     try:
         data = helpers.load_assessment(filepath)
         assessment_dict = data.get("assessment", {})
-        nutzer_interaktion = assessment_dict.get("ai_nutzer_interaktion", assessment_dict.get("ai_buerger_interaktion", False))
-        
-        assessment = AssessmentState(
-            projektname=assessment_dict.get("projektname", ""),
-            fachbereich=assessment_dict.get("fachbereich", ""),
-            zweck=assessment_dict.get("zweck", ""),
-            funktionsweise=assessment_dict.get("funktionsweise", ""),
-            nutzungsart=assessment_dict.get("nutzungsart", ""),
-            ai_role_betreiber=assessment_dict.get("ai_role_betreiber", False),
-            ai_subliminal_harmful=assessment_dict.get("ai_subliminal_harmful", False),
-            ai_exploits_vulnerability=assessment_dict.get("ai_exploits_vulnerability", False),
-            ai_social_scoring=assessment_dict.get("ai_social_scoring", False),
-            ai_biometric_identification=assessment_dict.get("ai_biometric_identification", False),
-            ai_sicherheitskomponente=assessment_dict.get("ai_sicherheitskomponente", False),
-            ai_konformitaetsbewertung=assessment_dict.get("ai_konformitaetsbewertung", False),
-            ai_eu_datenbank_gelistet=assessment_dict.get("ai_eu_datenbank_gelistet", False),
-            ai_area_biometry=assessment_dict.get("ai_area_biometry", False),
-            ai_area_critical=assessment_dict.get("ai_area_critical", False),
-            ai_area_education=assessment_dict.get("ai_area_education", False),
-            ai_area_employment=assessment_dict.get("ai_area_employment", False),
-            ai_area_public_services=assessment_dict.get("ai_area_public_services", False),
-            ai_area_law_enforcement=assessment_dict.get("ai_area_law_enforcement", False),
-            ai_area_migration=assessment_dict.get("ai_area_migration", False),
-            ai_area_justice=assessment_dict.get("ai_area_justice", False),
-            ai_gpai=assessment_dict.get("ai_gpai", False),
-            ai_gpai_flops=assessment_dict.get("ai_gpai_flops", 0.0),
-            ai_kritische_infra=assessment_dict.get("ai_kritische_infra", False),
-            ai_personal=assessment_dict.get("ai_personal", False),
-            ai_rechtswirkung=assessment_dict.get("ai_rechtswirkung", False),
-            ai_biometrie=assessment_dict.get("ai_biometrie", False),
-            ai_nutzer_interaktion=nutzer_interaktion,
-            ai_emotionserkennung_kategorisierung=assessment_dict.get("ai_emotionserkennung_kategorisierung", False),
-            ai_deepfake=assessment_dict.get("ai_deepfake", False),
-            ai_texte_oeffentliches_interesse=assessment_dict.get("ai_texte_oeffentliches_interesse", False),
-            ai_menschliche_redaktionshoheit=assessment_dict.get("ai_menschliche_redaktionshoheit", False),
-        )
-        
+
+        assessment = AssessmentState.from_dict(assessment_dict)
         st.session_state.assessment = assessment
         
         from logic.models import AIActResult
@@ -264,44 +229,8 @@ def _load_and_download_pdf(filepath: str) -> None:
     try:
         data = helpers.load_assessment(filepath)
         from logic.models import AssessmentState, AIActResult, DSGVOResult
-        
-        assessment_dict = data.get("assessment", {})
-        nutzer_interaktion = assessment_dict.get("ai_nutzer_interaktion", assessment_dict.get("ai_buerger_interaktion", False))
-        
-        assessment = AssessmentState(
-            projektname=assessment_dict.get("projektname", ""),
-            fachbereich=assessment_dict.get("fachbereich", ""),
-            zweck=assessment_dict.get("zweck", ""),
-            funktionsweise=assessment_dict.get("funktionsweise", ""),
-            nutzungsart=assessment_dict.get("nutzungsart", ""),
-            ai_role_betreiber=assessment_dict.get("ai_role_betreiber", False),
-            ai_subliminal_harmful=assessment_dict.get("ai_subliminal_harmful", False),
-            ai_exploits_vulnerability=assessment_dict.get("ai_exploits_vulnerability", False),
-            ai_social_scoring=assessment_dict.get("ai_social_scoring", False),
-            ai_biometric_identification=assessment_dict.get("ai_biometric_identification", False),
-            ai_sicherheitskomponente=assessment_dict.get("ai_sicherheitskomponente", False),
-            ai_konformitaetsbewertung=assessment_dict.get("ai_konformitaetsbewertung", False),
-            ai_eu_datenbank_gelistet=assessment_dict.get("ai_eu_datenbank_gelistet", False),
-            ai_area_biometry=assessment_dict.get("ai_area_biometry", False),
-            ai_area_critical=assessment_dict.get("ai_area_critical", False),
-            ai_area_education=assessment_dict.get("ai_area_education", False),
-            ai_area_employment=assessment_dict.get("ai_area_employment", False),
-            ai_area_public_services=assessment_dict.get("ai_area_public_services", False),
-            ai_area_law_enforcement=assessment_dict.get("ai_area_law_enforcement", False),
-            ai_area_migration=assessment_dict.get("ai_area_migration", False),
-            ai_area_justice=assessment_dict.get("ai_area_justice", False),
-            ai_gpai=assessment_dict.get("ai_gpai", False),
-            ai_gpai_flops=assessment_dict.get("ai_gpai_flops", 0.0),
-            ai_kritische_infra=assessment_dict.get("ai_kritische_infra", False),
-            ai_personal=assessment_dict.get("ai_personal", False),
-            ai_rechtswirkung=assessment_dict.get("ai_rechtswirkung", False),
-            ai_biometrie=assessment_dict.get("ai_biometrie", False),
-            ai_nutzer_interaktion=nutzer_interaktion,
-            ai_emotionserkennung_kategorisierung=assessment_dict.get("ai_emotionserkennung_kategorisierung", False),
-            ai_deepfake=assessment_dict.get("ai_deepfake", False),
-            ai_texte_oeffentliches_interesse=assessment_dict.get("ai_texte_oeffentliches_interesse", False),
-            ai_menschliche_redaktionshoheit=assessment_dict.get("ai_menschliche_redaktionshoheit", False),
-        )
+
+        assessment = AssessmentState.from_dict(data.get("assessment", {}))
         
         ai_act_data = data.get("ai_act_result", {})
         ai_act_result = AIActResult(
@@ -320,5 +249,7 @@ def _load_and_download_pdf(filepath: str) -> None:
             mime="application/pdf",
             key="btn_pdf_download_historical"
         )
+    except ValueError as e:
+        st.error(str(e))
     except Exception as e:
         st.error(f"Fehler beim PDF-Export: {e}")

@@ -6,13 +6,15 @@ Diese Streamlit-Anwendung ist ein internes Governance-Tool zur strukturierten Kl
 
 - Bewertung von KI-Systemen nach EU AI Act Art. 5, Art. 6, Anhang III sowie Art. 50
 - Erkennung verbotener KI-Anwendungsfälle
-- Aufbereitung der Ergebnisse in einer sachlichen Behördenoptik
+- Abschließende fachliche Beurteilung mit Begründung und Maßnahmen (Pflicht vor Speichern/PDF)
+- Aufbereitung der Ergebnisse in einer sachlichen Behördenoptik (Dunkelblau `#003366`)
 - Persistente Speicherung der Assessment-Ergebnisse in SQLite
 - Generierung eines PDF-Berichts für Governance und Dokumentation
 
 ## Architektur
 
 - `app.py`: Streamlit-Einstiegspunkt und Seitenrouting
+- `.streamlit/config.toml`: Theme (Primärfarbe Dunkelblau)
 - `ui/`: Präsentationsschicht
   - `dashboard.py`
   - `wizard.py`
@@ -22,8 +24,10 @@ Diese Streamlit-Anwendung ist ein internes Governance-Tool zur strukturierten Kl
   - `models.py`
 - `utils/`: Hilfsfunktionen
   - `helpers.py`
-- `assessments.db`: SQLite-Datenbank für persistente Assessments
-- `Transparenz_KI.md`: ergänzende Dokumentation zu Transparenzpflichten
+  - `legal_sources.py`
+- `assessments.db`: SQLite-Datenbank für persistente Assessments (lokal, nicht im Repo)
+
+Ausführliche technische Dokumentation: [`TECHNICAL_DOCUMENTATION.md`](TECHNICAL_DOCUMENTATION.md)
 
 ## Installation
 
@@ -44,7 +48,7 @@ python -m venv .venv
 4. Abhängigkeiten installieren:
 
 ```bash
-pip install streamlit fpdf
+pip install -r requirements.txt
 ```
 
 ## Nutzung
@@ -52,28 +56,32 @@ pip install streamlit fpdf
 ### Lokaler Start
 
 ```bash
-streamlit run app.py
+python -m streamlit run app.py --server.port 8502
 ```
+
+Falls Port 8501 belegt ist, alternativ `--server.port 8502` (oder einen anderen freien Port) verwenden.
 
 ### Workflow
 
-1. Öffne die App im Browser.
-2. Starte ein neues Assessment im Dashboard.
-3. Fülle den Wizard Schritt für Schritt aus.
-4. Führe die Klassifizierung durch.
-5. Prüfe die Ergebnisse und exportiere den PDF-Bericht bei Bedarf.
+1. App im Browser öffnen (Dashboard).
+2. Neues Assessment starten.
+3. Wizard Schritt für Schritt ausfüllen.
+4. Klassifizierung durchführen (automatische Bewertung).
+5. Ergebnisse prüfen und **abschließende Beurteilung** ergänzen (Begründung + Maßnahmen, Pflicht).
+6. Assessment speichern und PDF-Bericht exportieren.
 
 ## Code-Highlights
 
-- Alle Assessments werden als `AssessmentState`-Dataclass gelesen und gespeichert.
+- Assessments werden als `AssessmentState`-Dataclass gelesen und gespeichert (`AssessmentState.from_dict()` beim Laden).
 - `logic/ai_act.py` enthält die regelbasierte Klassifizierungslogik.
-- `utils/helpers.py` verwaltet die SQLite-Persistenz und den PDF-Export.
+- `utils/helpers.py` verwaltet SQLite-Persistenz, PDF-Export und Pflichtvalidierung der abschließenden Beurteilung.
 - `st.session_state` steuert den gesamten UI-Flow ohne globale Variablen.
 
 ## Hinweise
 
 - Die Anwendung stellt keine rechtliche Beratung dar.
 - Die Klassifikation ist als interne Risiko- und Compliance-Einschätzung gedacht.
+- Ältere Assessments ohne abschließende Beurteilung müssen auf der Ergebnisseite ergänzt werden, bevor PDF-Export möglich ist.
 
 ## Weiterentwicklung
 

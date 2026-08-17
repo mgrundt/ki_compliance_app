@@ -92,10 +92,34 @@ def initialize_session_state() -> None:
     init_db()
 
 
+def get_final_assessment_status(assessment_state) -> tuple[bool, list[str]]:
+    """Prüft, ob die Pflichtfelder der abschließenden Beurteilung ausgefüllt sind."""
+    missing = []
+    begr = (getattr(assessment_state, "abschliessende_beurteilung", "") or "").strip()
+    mass = (getattr(assessment_state, "abschliessende_massnahmen", "") or "").strip()
+    if not begr:
+        missing.append("Begründung der abschließenden Beurteilung")
+    if not mass:
+        missing.append("Geplante bzw. erforderliche Maßnahmen")
+    return len(missing) == 0, missing
+
+
+def validate_final_assessment(assessment_state) -> None:
+    """Wirft ValueError, wenn Pflichtfelder der abschließenden Beurteilung fehlen."""
+    complete, missing = get_final_assessment_status(assessment_state)
+    if not complete:
+        raise ValueError(
+            "Pflichtfelder fehlen: "
+            + ", ".join(missing)
+            + ". Bitte ergänzen Sie die abschließende Beurteilung vor dem Speichern oder PDF-Export."
+        )
+
+
 def save_assessment(assessment_state, ai_act_result, dsgvo_result=None) -> bool:
     """
     Speichert ein komplettes Assessment in der SQLite-Datenbank.
     """
+    validate_final_assessment(assessment_state)
     try:
         timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         
@@ -231,6 +255,7 @@ def generate_pdf_report(assessment, ai_act_result, dsgvo_result=None) -> bytes:
     Bereinigt kritische Unicode-Zeichen für die Standard-Helvetica-Schriftart
     und listet am Ende alle Ja/Nein-Antworten der Wizard-Seiten detailliert auf.
     """
+    validate_final_assessment(assessment)
     from fpdf import FPDF
     from datetime import datetime
     
@@ -277,11 +302,11 @@ def generate_pdf_report(assessment, ai_act_result, dsgvo_result=None) -> bytes:
     text_color = (0, 0, 0)
     classification_label = ai_act_result.classification if hasattr(ai_act_result, "classification") else "Unbekannt"
     if classification_label == "Verboten":
-        bg_color, text_color = (255, 204, 204), (204, 0, 0)
+        bg_color, text_color = (204, 220, 235), (0, 26, 51)
     elif classification_label == "Hochrisiko":
-        bg_color, text_color = (255, 229, 204), (204, 102, 0)
+        bg_color, text_color = (220, 232, 245), (0, 51, 102)
     elif classification_label == "Transparenzpflicht":
-        bg_color, text_color = (204, 229, 255), (0, 102, 204)
+        bg_color, text_color = (230, 240, 250), (0, 64, 128)
         
     pdf.set_fill_color(*bg_color)
     pdf.set_text_color(*text_color)
@@ -336,12 +361,39 @@ def generate_pdf_report(assessment, ai_act_result, dsgvo_result=None) -> bytes:
             pdf.ln(1)
     else:
         pdf.cell(0, 6, "Keine spezifischen Maßnahmen definiert.", ln=1)
+
+    # --- ABSCHLIESSENDE BEURTEILUNG (FACHBEREICH) ---
+    pdf.ln(5)
+    pdf.set_font("Helvetica", "B", 14)
+    pdf.set_text_color(0, 51, 102)
+    pdf.cell(0, 10, "4. Abschließende Beurteilung (Fachbereich)", ln=1)
+    pdf.set_text_color(0, 0, 0)
+
+    beurteilung = getattr(assessment, "abschliessende_beurteilung", "") or ""
+    massnahmen = getattr(assessment, "abschliessende_massnahmen", "") or ""
+
+    pdf.set_font("Helvetica", "B", 10)
+    pdf.cell(0, 8, "Begründung:", ln=1)
+    pdf.set_font("Helvetica", "", 10)
+    pdf.multi_cell(
+        0, 5,
+        clean_txt(beurteilung) if beurteilung.strip() else "Noch nicht dokumentiert.",
+    )
+    pdf.ln(2)
+
+    pdf.set_font("Helvetica", "B", 10)
+    pdf.cell(0, 8, "Geplante bzw. erforderliche Maßnahmen:", ln=1)
+    pdf.set_font("Helvetica", "", 10)
+    pdf.multi_cell(
+        0, 5,
+        clean_txt(massnahmen) if massnahmen.strip() else "Noch nicht dokumentiert.",
+    )
         
     # --- TRANSPARENZPFLICHTEN DETAILS ---
     if ai_act_result.transparency_requirements:
         pdf.ln(5)
         pdf.set_font("Helvetica", "B", 14)
-        pdf.cell(0, 10, "4. Spezifische Kennzeichnungsvorgaben (Art. 50 KI-VO)", ln=1)
+        pdf.cell(0, 10, "5. Spezifische Kennzeichnungsvorgaben (Art. 50 KI-VO)", ln=1)
         
         for idx, t_req in enumerate(ai_act_result.transparency_requirements, 1):
             if isinstance(t_req, dict):
@@ -388,7 +440,7 @@ def generate_pdf_report(assessment, ai_act_result, dsgvo_result=None) -> bytes:
     # --- NEU: ANTWORTEN-PROTOKOLL FÜR MAXIMALE NACHVOLLZIEHBARKEIT ---
     pdf.add_page() # Startet das Protokoll auf einer frischen Seite
     pdf.set_font("Helvetica", "B", 14)
-    pdf.cell(0, 10, "5. Protokoll der Wizard-Eingaben (Antworten)", ln=1)
+    pdf.cell(0, 10, "6. Protokoll der Wizard-Eingaben (Antworten)", ln=1)
     pdf.ln(2)
 
     # Gruppe 1: Rolle

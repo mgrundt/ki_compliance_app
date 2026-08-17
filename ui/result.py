@@ -12,6 +12,40 @@ from datetime import datetime
 from utils import helpers, legal_sources
 
 
+# Dunkelblaue Farbpalette (abgestimmt auf PDF und Streamlit-Theme)
+_CLASSIFICATION_STYLES = {
+    "Verboten": ("#001a33", "#dce8f5"),
+    "Hochrisiko": ("#003366", "#e6eef5"),
+    "Transparenzpflicht": ("#004080", "#eef5fc"),
+    "Minimales Risiko": ("#005599", "#f0f6fc"),
+    "Geringes Risiko": ("#005599", "#f0f6fc"),
+}
+
+
+def _render_classification_banner(classification: str, title: str, *, compact: bool = False) -> None:
+    """Zeigt eine Klassifizierung in der dunkelblauen Corporate-Farbe statt Rot/Orange."""
+    accent, background = _CLASSIFICATION_STYLES.get(classification, ("#003366", "#eef5fc"))
+    padding = "0.75rem 1rem" if compact else "1rem 1.25rem"
+    font_size = "1rem" if compact else "1.35rem"
+    st.markdown(
+        f"""
+        <div style="
+            background-color: {background};
+            color: {accent};
+            padding: {padding};
+            border-radius: 0.5rem;
+            border-left: 5px solid {accent};
+            font-weight: 600;
+            font-size: {font_size};
+            margin: 0.5rem 0;
+        ">
+            {title}
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
 def show(navigate):
     """
     Rendert die Ergebnisseite.
@@ -51,8 +85,13 @@ def show(navigate):
     
     st.markdown("---")
     
+    # Abschließende Beurteilung (vor Speichern/PDF)
+    final_assessment_complete = _show_final_assessment(assessment)
+    
+    st.markdown("---")
+    
     # Navigation
-    _show_result_navigation(navigate)
+    _show_result_navigation(navigate, final_assessment_complete)
 
 
 # ============================================================================
@@ -72,16 +111,12 @@ def _show_executive_summary(assessment, ai_act_result) -> None:
         )
     
     with col2:
-        # Farbe basierend auf Classification
         classification = ai_act_result.classification
-        if classification == "Verboten":
-            st.error(f"**AI Act:** {classification}")
-        elif classification == "Hochrisiko":
-            st.warning(f"**AI Act:** {classification}")
-        elif classification == "Transparenzpflicht":
-            st.info(f"**AI Act:** {classification}")
-        else:
-            st.success(f"**AI Act:** {classification}")
+        _render_classification_banner(
+            classification,
+            f"AI Act: {classification}",
+            compact=True,
+        )
 
 
 # ============================================================================
@@ -94,15 +129,7 @@ def _show_ai_act_results(ai_act_result) -> None:
     
     # Klassifizierung prominent anzeigen
     classification = ai_act_result.classification
-    
-    if classification == "Verboten":
-        st.error(f"### 🚫 {classification}", icon="⛔")
-    elif classification == "Hochrisiko":
-        st.warning(f"### ⚠️ {classification}")
-    elif classification == "Transparenzpflicht":
-        st.info(f"### 📢 {classification}")
-    else:
-        st.success(f"### ✅ {classification}")
+    _render_classification_banner(classification, classification)
     
     # Begründung
     st.markdown(f"**Begründung:**")
@@ -159,14 +186,53 @@ def _show_recommendations(assessment, ai_act_result) -> None:
             with st.expander(f"{priority} — {category}"):
                 st.write(text)
     else:
-        st.success("✅ Keine kritischen Handlungsempfehlungen")
+        st.info("Keine kritischen Handlungsempfehlungen")
+
+
+# ============================================================================
+# ABSCHLIESSENDE BEURTEILUNG
+# ============================================================================
+
+def _show_final_assessment(assessment) -> bool:
+    """Eingabefelder für die fachliche Gesamtbeurteilung vor Speichern und PDF-Export."""
+    st.subheader("✍️ Abschließende Beurteilung")
+    st.info(
+        "Ergänzen Sie hier die abschließende fachliche Beurteilung auf Basis der automatischen "
+        "Klassifizierung. **Beide Felder sind Pflicht** und werden beim Speichern und im PDF-Protokoll festgehalten."
+    )
+
+    assessment.abschliessende_beurteilung = st.text_area(
+        "Begründung der abschließenden Beurteilung *",
+        value=assessment.abschliessende_beurteilung or "",
+        height=150,
+        placeholder=(
+            "z. B. Zusammenfassung der Risikoeinstufung, Abwägung im Fachkontext, "
+            "Einordnung für den Fachbereich …"
+        ),
+        key="final_assessment_reason",
+    )
+    assessment.abschliessende_massnahmen = st.text_area(
+        "Geplante bzw. erforderliche Maßnahmen *",
+        value=assessment.abschliessende_massnahmen or "",
+        height=150,
+        placeholder=(
+            "z. B. Transparenzhinweise, Freigabeprozess, Schulungen, "
+            "technische Anpassungen, Eskalation an Rechtsabteilung …"
+        ),
+        key="final_assessment_measures",
+    )
+
+    complete, missing = helpers.get_final_assessment_status(assessment)
+    if not complete:
+        st.warning("Noch ausstehend: " + ", ".join(missing))
+    return complete
 
 
 # ============================================================================
 # NAVIGATION
 # ============================================================================
 
-def _show_result_navigation(navigate) -> None:
+def _show_result_navigation(navigate, final_assessment_complete: bool) -> None:
     """Navigations-Buttons auf der Ergebnisseite."""
     
     assessment = st.session_state.assessment
@@ -174,33 +240,49 @@ def _show_result_navigation(navigate) -> None:
     
     # === SPEICHERN & EXPORT ===
     st.subheader("💾 Speichern & Exportieren")
+
+    if not final_assessment_complete:
+        st.caption(
+            "Speichern und PDF-Export stehen erst nach vollständiger abschließender Beurteilung zur Verfügung."
+        )
     
     col_save, col_pdf = st.columns(2)
     
     with col_save:
-        if st.button("💾 Assessment speichern", use_container_width=True, key="btn_save_assessment"):
+        if st.button(
+            "💾 Assessment speichern",
+            use_container_width=True,
+            key="btn_save_assessment",
+            disabled=not final_assessment_complete,
+        ):
             try:
-                filepath = helpers.save_assessment(assessment, ai_act_result)
-                st.success(f"✅ Assessment gespeichert!")
-                st.caption(f"Datei: {filepath}")
+                helpers.save_assessment(assessment, ai_act_result)
+                st.success("✅ Assessment gespeichert!")
+            except ValueError as e:
+                st.error(str(e))
             except Exception as e:
                 st.error(f"❌ Fehler beim Speichern: {e}")
     
     with col_pdf:
         try:
-            pdf_data = helpers.generate_pdf_report(assessment, ai_act_result)
+            pdf_data = None
+            if final_assessment_complete:
+                pdf_data = helpers.generate_pdf_report(assessment, ai_act_result)
             filename = f"KI-Assessment_{assessment.projektname.replace(' ', '_')}.pdf"
             
             st.download_button(
                 label="📥 PDF herunterladen",
-                data=pdf_data,
+                data=pdf_data or b"",
                 file_name=filename,
                 mime="application/pdf",
                 use_container_width=True,
-                key="btn_download_pdf"
+                key="btn_download_pdf",
+                disabled=not final_assessment_complete,
             )
         except ImportError:
             st.warning("⚠️ fpdf2 nicht installiert. Bitte installieren: `pip install fpdf2`")
+        except ValueError as e:
+            st.error(str(e))
         except Exception as e:
             st.error(f"❌ Fehler beim PDF-Export: {e}")
     
