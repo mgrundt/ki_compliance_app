@@ -1,0 +1,10 @@
+{
+  "name": "LG",
+  "short_name": "LG",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#fff0f6",
+  "theme_color": "#e85a9b",
+  "lang": "de",
+  "description": "Private Lernapp für die Familie"
+}

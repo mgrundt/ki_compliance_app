@@ -1,0 +1,3 @@
+node_modules/
+.lg-local/
+*.log

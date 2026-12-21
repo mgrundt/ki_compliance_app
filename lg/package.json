@@ -1,0 +1,12 @@
+{
+  "name": "lg",
+  "private": true,
+  "version": "0.1.0",
+  "description": "LG – private Lernapp für die Familie",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "mock": "node mock-dienst.js",
+    "test": "node --test tests/*.test.js"
+  }
+}
